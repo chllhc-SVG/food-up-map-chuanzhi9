@@ -68,7 +68,8 @@
             <input
               id="search"
               type="search"
-              maxlength="100"
+              maxlength="300"
+              enterkeyhint="search"
               aria-label="搜索店名、区域、菜品或视频"
               placeholder="试试「鼓楼区 想吃面 不要牛肉」，也可搜店名、地址、BV 号"
             />
@@ -150,7 +151,7 @@
             </div>
             <div id="maparea">
               <button id="route-view" type="button" hidden>聚焦行程</button>
-              <svg id="plot" role="group" aria-label="离线河流与店铺点位地图" viewBox="0 0 640 340"></svg>
+              <svg id="plot" role="group" aria-label="离线主干道、河流与店铺点位地图" viewBox="0 0 640 340"></svg>
               <div id="street" hidden></div>
               <p class="map-empty" id="mapempty" hidden></p>
             </div>
@@ -170,7 +171,7 @@
               <span id="mapnote">离线坐标图 · WGS84</span>
             </div>
           </div>
-          <article id="detail" class="detail" aria-label="所选店铺详情" aria-live="polite"></article>
+          <article id="detail" class="detail" aria-label="所选店铺详情" aria-live="polite" tabindex="-1"></article>
         </div>
         <section id="trip"></section>
         <div class="list-title">
@@ -181,11 +182,10 @@
             <button type="button" id="eligible" aria-pressed="false">隐藏风险条目</button>
           </div>
         </div>
-        <p id="empty-action" hidden></p>
         <div id="places" class="cards"></div>
         <button id="moreplaces" class="more" hidden type="button">查看更多店铺 ↓</button>
       </section>
-      <section id="catalog" class="catalog">
+      <section id="catalog" class="catalog" tabindex="-1">
         <div class="section-title">
           <h2>UP 主原片目录</h2>
           <span id="videocount" class="count"></span>

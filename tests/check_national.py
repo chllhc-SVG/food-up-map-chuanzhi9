@@ -9,12 +9,19 @@ def check_search(page):
     query.fill("鼓楼区 2公里内 想吃面 不要牛肉")
     expect(page.locator("#intent")).to_contain_text("出发点")
     expect(page.locator("#places .place")).to_have_count(0)
+    query.press("Enter")
+    expect(page.locator("#origin")).to_be_focused()
     page.locator("#origin").select_option(label="米丝林 · 店铺点位")
     expect(page.locator("#places .place-name")).to_have_text(["福噜面馆", "THE GOOOD PASTA"])
     expect(page.locator("#detail .watch").first).to_have_attribute(
         "href", "https://www.bilibili.com/video/BV1wCjG6nEUH/"
     )
     expect(page.locator("#detail")).to_contain_text("790 米")
+    query.focus()
+    query.dispatch_event("keydown", {"key": "Enter", "isComposing": True})
+    expect(query).to_be_focused()
+    query.press("Enter")
+    expect(page.locator("#detail")).to_be_focused()
     page.locator(".score-info summary").click()
     expect(page.locator(".score-info")).to_contain_text("匹配分 14")
     expect(page.locator(".score-info")).to_contain_text("口味 +4")
@@ -65,6 +72,10 @@ def check_map(page):
     expect(page.locator("#places .place-name").first).to_have_text("李面咖屋")
     expect(page.locator("#detail h3")).to_have_text("李面咖屋")
     expect(page.locator("#trip-nav")).to_have_text("我的行程")
+    page.locator("#search").fill("BV1sxsG63EqW")
+    page.locator("#search").press("Enter")
+    expect(page.locator("#catalog")).to_be_focused()
+    expect(page.locator("#videocount")).to_have_text("1 条视频")
 
 
 def check_tile_outage(browser, origin):

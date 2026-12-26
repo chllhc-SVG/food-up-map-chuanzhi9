@@ -230,6 +230,7 @@ async function changeCity(id) {
   $('origin').replaceChildren(new Option('选择本城店铺或地标…', ''));
   s.data = null;
   s.discovery = null;
+  s.needsOrigin = false;
   s.sel = null;
   s.view = null;
   s.visible = [];
@@ -408,6 +409,7 @@ function recompute(resetView = true) {
   });
   s.visible = visible;
   s.films = films;
+  s.needsOrigin = intent.radiusKm !== null && !origin();
   for (const p of visible) p._rank = ranks.get(p);
   if (s.sort === 'personal') visible.sort((a, b) => b._rank.score - a._rank.score || a._i - b._i);
   if (s.sort === 'near')
@@ -715,11 +717,27 @@ document.querySelectorAll('[data-city]').forEach(
       changeCity(id);
     }),
 );
-$('search').oninput = (e) => {
+function updateSearch(e) {
+  if (e.isComposing || s.q === e.target.value) return;
   s.q = e.target.value;
   s.sel = null;
   s.plimit = s.vlimit = 12;
   recompute();
+}
+$('search').oninput = updateSearch;
+$('search').addEventListener('compositionend', updateSearch);
+$('search').onkeydown = (e) => {
+  // Enter also confirms a Chinese input-method candidate. Leave that keystroke to the IME.
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || !s.data) return;
+  e.preventDefault();
+  updateSearch(e);
+  if (s.needsOrigin) {
+    $('origin').focus();
+    return;
+  }
+  const target = !s.visible.length && s.films.length ? 'catalog' : 'detail';
+  $(target).focus({ preventScroll: true });
+  scrollToId(target === 'detail' && !matchMedia('(max-width:780px)').matches ? 'atlas' : target);
 };
 $('district').onchange = (e) => {
   s.district = e.target.value;
