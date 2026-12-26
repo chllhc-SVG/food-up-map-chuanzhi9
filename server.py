@@ -32,6 +32,8 @@ STATIC = {
     "/national.css": "national.css", "/atlas.js": "atlas.js",
     "/data/wuhan.json": "data/wuhan.json",
     "/data/fuzhou.json": "data/fuzhou.json",
+    "/data/roads-wuhan.json": "data/roads-wuhan.json",
+    "/data/roads-fuzhou.json": "data/roads-fuzhou.json",
 }
 for name in ("leaflet.js", "leaflet.css", "leaflet.js.map", "LICENSE", "SOURCE.txt",
              "images/marker-icon.png", "images/marker-icon-2x.png", "images/marker-shadow.png",
@@ -132,7 +134,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         if self.command != "HEAD":
-            self.wfile.write(content)
+            try:
+                self.wfile.write(content)
+            except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+                # A reload or city switch may cancel an unfinished response.
+                self.close_connection = True
 
     def message(self, status, text):
         self.respond(status, json.dumps({"message": text}, ensure_ascii=False).encode(),

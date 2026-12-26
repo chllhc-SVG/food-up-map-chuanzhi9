@@ -123,13 +123,12 @@ def check_edge(origin, city_counts):
             browser.close()
 
 
-def check_workflows(fresh, port):
+def check_workflows(fresh, origin):
     results = {}
     for name in ("check_locations.py", "check_notes.py", "check_trip.py", "check_national.py"):
         if not (fresh / "tests" / name).is_file():
             raise ValueError(f"源码缺少 tests/{name}，如只验收双城基础交互可使用 --edge。")
-        target = f"http://127.0.0.1:{port}" if name == "check_national.py" else str(port)
-        run = subprocess.run([sys.executable, "-B", "-X", "utf8", f"tests/{name}", target], cwd=fresh,
+        run = subprocess.run([sys.executable, "-B", "-X", "utf8", f"tests/{name}", origin], cwd=fresh,
                              text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=120)
         if run.returncode:
             raise AssertionError(f"{name} 验收失败\n" + run.stdout + run.stderr)
@@ -204,7 +203,7 @@ def verify(work, args):
             http_done = perf_counter()
             ui = check_edge(origin, counts) if args.edge or args.edge_all else None
             if args.edge_all:
-                ui["workflows"] = check_workflows(fresh, httpd.server_port)
+                ui["workflows"] = check_workflows(fresh, origin)
             ui_done = perf_counter()
         finally:
             httpd.shutdown()

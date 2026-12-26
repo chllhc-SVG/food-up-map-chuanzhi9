@@ -76,6 +76,24 @@ class ServiceTests(unittest.TestCase):
                 (server.ROOT / "private.jpg").write_bytes(b"private")
                 self.assertEqual(request(service, "/assets/%2e%2e/private.jpg")[0], 404)
 
+    def test_offline_roads_are_served_as_bounded_wgs84_lines(self):
+        samples = {"fuzhou": ((119.15, 25.86, 119.46, 26.20), {"八一七北路", "福马路"}),
+                   "wuhan": ((114.07, 30.31, 114.54, 30.76), {"解放大道", "武汉长江大桥"})}
+        with running() as service:
+            for city, ((west, south, east, north), names) in samples.items():
+                with self.subTest(city=city):
+                    status, headers, body = request(service, f"/data/roads-{city}.json")
+                    self.assertEqual((status, headers.get_content_type()), (200, "application/json"))
+                    groups = json.loads(body)
+                    self.assertEqual({row["level"] for row in groups}, {1, 2})
+                    self.assertTrue(names <= {row["name"] for row in groups})
+                    for row in groups:
+                        self.assertTrue(row["lines"])
+                        for line in row["lines"]:
+                            self.assertGreaterEqual(len(line), 2)
+                            self.assertTrue(all(west <= x <= east and south <= y <= north for x, y in line))
+                            self.assertTrue(all(a != b for a, b in zip(line, line[1:])))
+
     def test_capture_validates_before_writing_and_never_overwrites(self):
         with tempfile.TemporaryDirectory() as folder, running(import_enabled=True) as service:
             dest = Path(folder).resolve() / ".local" / "fuzhou-catalog.json"
