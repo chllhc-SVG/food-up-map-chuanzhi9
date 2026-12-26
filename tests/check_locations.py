@@ -1,5 +1,5 @@
-"""Optional UI acceptance test. Start server.py on localhost:8794, then run:
-python tests/check_locations.py  (requires Microsoft Edge and Python Playwright).
+"""Optional UI acceptance test. Start server.py, then run:
+python tests/check_locations.py [port]  (requires Microsoft Edge and Python Playwright).
 Uses a new isolated browser context; it does not touch the user's favorites.
 """
 import re
@@ -102,7 +102,7 @@ def verify_mixed_film(page: Page):
 
 def main():
     with sync_playwright() as runtime:
-        browser = runtime.chromium.launch(channel="msedge", headless=True)
+        browser = runtime.chromium.launch(channel="msedge", headless=True, args=["--no-proxy-server"])
         try:
             context = browser.new_context(viewport={"width": 1280, "height": 960}, locale="zh-CN")
             # Simulate a user refusing the OS/browser location prompt.
@@ -126,4 +126,7 @@ def main():
 
 
 if __name__ == "__main__":
+    from browser_target import selected_origin
+
+    URL = selected_origin()
     main()

@@ -17,8 +17,20 @@
     return block;
   }
   function getNotes() {
-    try { const notes = JSON.parse(localStorage.getItem(key)); return Array.isArray(notes) ? notes : []; }
-    catch { return []; }
+    storageStatus.textContent='';
+    let raw;
+    try { raw=localStorage.getItem(key); }
+    catch { storageStatus.textContent='浏览器阻止了本地存储，仍可核对视频。';return []; }
+    if (raw===null) return [];
+    let notes;
+    try { notes=JSON.parse(raw); } catch { notes=null; }
+    const valid=Array.isArray(notes)?notes.filter(n=>n && typeof n.city==='string' &&
+      typeof n.bvid==='string' && !!n.bvid && parseBV(n.bvid)===n.bvid &&
+      typeof n.decision==='string' && (!n.title || typeof n.title==='string')):[];
+    if (!Array.isArray(notes) || valid.length!==notes.length) {
+      storageStatus.textContent='部分复核记录损坏。下次保存或移除时只会保留可读的记录。';
+    }
+    return valid;
   }
   function parseBV(raw) {
     const bv = /^(BV[1-9A-HJ-NP-Za-km-z]{10})$/;
@@ -42,12 +54,14 @@
   const submit = element('button','核对来源与店址'); submit.type = 'submit';
   const result = element('div');
   result.setAttribute('aria-live','polite');
+  const storageStatus=element('div');
+  storageStatus.setAttribute('role','status');
   const history = element('div');
   form.append(input('视频链接',url),input('店址线索（选填）',excerpt),submit);
-  fold.append(help,form,result,history);
+  fold.append(help,form,result,storageStatus,history);
   root.append(fold);
   function city() {
-    return document.querySelector('[data-city][aria-pressed="true"]')?.dataset.city || defaultCity;
+    return document.querySelector('[data-city][aria-pressed="true"]')?.dataset.city || 'fuzhou';
   }
   function showPlace(city, p) {
     window.dispatchEvent(new CustomEvent('food-atlas:show-place',{detail:{city,name:p.name,address:p.address}}));
@@ -64,7 +78,7 @@
       source.target='_blank'; source.rel='noopener noreferrer';
       const remove=element('button','移除');
       remove.type='button';
-      remove.onclick=()=>{try{localStorage.setItem(key,JSON.stringify(getNotes().filter(x=>!(x.city===n.city&&x.bvid===n.bvid))));showHistory();}catch{result.textContent='浏览器无法修改本地记录。';}};
+      remove.onclick=()=>{try{localStorage.setItem(key,JSON.stringify(getNotes().filter(x=>!(x.city===n.city&&x.bvid===n.bvid))));invalidate();showHistory();}catch{result.textContent='浏览器无法修改本地记录。';}};
       li.append(source,document.createTextNode(' · '+n.decision+' '),remove);
       list.append(li);
     }
@@ -78,6 +92,11 @@
     }
     return snapshots.get(id);
   }
+  function invalidate() {
+    ++ticket;
+    result.replaceChildren();
+  }
+  form.addEventListener('input',invalidate);
   form.onsubmit=async event=>{
     event.preventDefault();
     const id=city(), run=++ticket, bvid=parseBV(url.value);
@@ -101,7 +120,9 @@
       result.append(element('p',known.length?'以下店铺已有同一原视频的关联记录。':matches.length?'以下是线索中出现的现有店名，请对照分店和门牌后决定。':'尚无足够店址证据，可以先保存为待核线索。'));
       result.append(input('复核结论',choices));
       const save=element('button','保存到我的复核记录');save.type='button';
+      choices.onchange=()=>{save.textContent='保存到我的复核记录';};
       save.onclick=()=>{
+        if(run!==ticket||id!==city())return;
         const place=choices.value===''?null:matches[Number(choices.value)];
         const decision=place?place.name+'（'+(known.includes(place)?'快照已关联':'本人选择，待独立核验')+'）':'待核店址';
         const notes=getNotes().filter(n=>!(n.city===id&&n.bvid===bvid));
@@ -114,8 +135,15 @@
         locate.onclick=()=>{if(choices.value!=='')showPlace(id,matches[Number(choices.value)]);else choices.focus();};result.append(locate);}
     } catch {if(run===ticket)result.textContent='未能读取城市目录，请通过本机启动入口打开后重试。';}
   };
-  for(const b of document.querySelectorAll('[data-city]')) b.addEventListener('click',()=>{
-    ++ticket;result.replaceChildren();url.value='';excerpt.value='';queueMicrotask(showHistory);
+  let activeCity=city();
+  const cityObserver=new MutationObserver(()=>{
+    if(activeCity===city())return;
+    activeCity=city();
+    invalidate();url.value='';excerpt.value='';showHistory();
   });
+  for(const b of document.querySelectorAll('[data-city]')) {
+    cityObserver.observe(b,{attributes:true,attributeFilter:['aria-pressed']});
+  }
+  window.addEventListener('storage',event=>{if(!event.key||event.key===key)showHistory();});
   showHistory();
 })();
