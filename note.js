@@ -86,9 +86,7 @@
   }
   async function snapshot(id) {
     if (!snapshots.has(id)) {
-      const response=await fetch('./data/'+id+'.json');
-      if (!response.ok) throw new Error('目录读取失败');
-      snapshots.set(id,await response.json());
+      snapshots.set(id, await readMapData(id));
     }
     return snapshots.get(id);
   }

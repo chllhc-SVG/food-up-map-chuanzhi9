@@ -204,6 +204,14 @@ function resetFilters() {
   $('search').value = '';
   $('district').value = '';
 }
+// Portable exports contain the exact release snapshots. The served version reads the same files on demand.
+async function readMapData(name) {
+  const inline = $('map-data-' + name);
+  if (inline) return JSON.parse(inline.textContent);
+  const response = await fetch('./data/' + name + '.json');
+  if (!response.ok) throw new Error('HTTP ' + response.status);
+  return response.json();
+}
 async function changeCity(id) {
   if (!Object.hasOwn(cities, id)) return;
   trip.reset();
@@ -245,9 +253,7 @@ async function changeCity(id) {
   $('morevideos').hidden = true;
   drawPlot();
   try {
-    const response = await fetch('./data/' + id + '.json');
-    if (!response.ok) throw new Error('HTTP ' + response.status);
-    const d = await response.json();
+    const d = await readMapData(id);
     if (n !== s.cityLoad) return;
     if (!Array.isArray(d.places) || !Array.isArray(d.catalog)) throw new Error('目录格式不正确');
     s.data = d;
@@ -699,8 +705,13 @@ document.querySelectorAll('[data-city]').forEach(
     (b.onclick = () => {
       const id = b.dataset.city,
         url = new URL(location.href);
-      url.searchParams.set('city', id);
-      history.replaceState(null, '', url);
+      if (url.protocol === 'file:') url.hash = 'city=' + id;
+      else url.searchParams.set('city', id);
+      try {
+        history.replaceState(null, '', url);
+      } catch {
+        /* Some local file viewers forbid editing the address bar. */
+      }
       changeCity(id);
     }),
 );
@@ -811,5 +822,7 @@ $('route-view').onclick = () => {
 };
 renderProfile();
 
-const requestedCity = new URLSearchParams(location.search).get('city');
+const requestedCity = new URLSearchParams(
+  location.protocol === 'file:' ? location.hash.slice(1) : location.search,
+).get('city');
 changeCity(Object.hasOwn(cities, requestedCity) ? requestedCity : defaultCity);

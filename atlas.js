@@ -2,9 +2,7 @@
 // The optional linework cannot block search or let a slow response redraw the other city.
 async function loadRoads(city, generation) {
   try {
-    const response = await fetch('./data/roads-' + city + '.json');
-    if (!response.ok) return;
-    const groups = await response.json();
+    const groups = await readMapData('roads-' + city);
     if (generation !== s.cityLoad || !Array.isArray(groups)) return;
     s.roads = groups.flatMap(({ name, level, lines }) =>
       lines.map((coords) => {
