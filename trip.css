@@ -1,0 +1,132 @@
+/* In-page itinerary. The numbered rail follows the order shown on the map. */
+#trip:not(:empty) {
+  margin-top: 16px;
+  border: 1px solid #b9c7b2;
+  border-radius: 9px;
+  background: #fffdf6;
+  color: var(--dark);
+  font-size: 13px;
+}
+.detail .trip-action {background: #f9e4ae; color: #243e32; border-color: #f9e4ae; font-weight: 700}
+.detail .trip-action[aria-pressed="true"] {background: transparent; color: #f9e4ae}
+.trip-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 18px;
+  background: #edf1df;
+  text-align: left;
+  border: 0;
+  border-radius: inherit;
+}
+.trip-toggle:hover {background: #e3ead3}
+.trip-toggle[aria-expanded="true"] {border-radius: 9px 9px 0 0}
+.trip-title {font: 750 18px/1.45 var(--serif)}
+.trip-count {
+  background: var(--dark);
+  color: white;
+  border-radius: 20px;
+  font-size: 12px;
+  padding: 2px 10px;
+  font-variant-numeric: tabular-nums;
+}
+.trip-summary {color: var(--muted)}
+.trip-toggle[aria-expanded="true"] .trip-summary {color: var(--dark); font-weight: 650}
+.trip-expand {margin-left: auto; white-space: nowrap}
+.trip-body {padding: 15px 18px}
+.trip-body button, .trip-body select, .trip-actions a {
+  border: 1px solid #c5cebb;
+  background: #fffef9;
+  color: var(--dark);
+  border-radius: 5px;
+  min-height: 36px;
+  padding: 5px 11px;
+}
+.trip-body select {min-width: 0; text-overflow: ellipsis}
+.trip-body button:hover:not(:disabled), .trip-body select:hover, .trip-actions a:hover {border-color: var(--dark)}
+.trip-body button:disabled, .trip-body select:disabled {color: #858e85; background: #f4f4ee; cursor: default}
+.trip-body .trip-primary:not(:disabled) {background: var(--dark); color: white; border-color: var(--dark); font-weight: 700}
+.trip-body .trip-primary:hover:not(:disabled) {background: #345b46}
+.trip-body .trip-plain, .trip-body .trip-origin {border-color: transparent; background: none; padding-inline: 3px}
+.trip-body .trip-plain:hover:not(:disabled), .trip-body .trip-origin:hover {border-color: transparent; text-decoration: underline}
+.trip-body .trip-remove, .trip-clear .trip-plain, .trip-delta {color: var(--rust)}
+.trip-add, .trip-tools, .trip-first, .trip-footer, .trip-actions, .trip-clear {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.trip-add {margin-bottom: 12px}
+.trip-picker {flex: 1; max-width: 30rem}
+.trip-first {flex-wrap: nowrap; min-width: 0}
+.trip-first select {max-width: 16rem; flex: 1}
+.trip-delta {margin-left: auto}
+.trip-list {list-style: none; margin: 12px 0; padding: 0; border-bottom: 1px solid var(--line)}
+.trip-stop {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding-block: 9px;
+  border-top: 1px solid var(--line);
+  position: relative;
+}
+.trip-stop:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 13px;
+  height: 100%;
+  border-left: 2px dotted #c4cdb8;
+}
+.trip-num {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--rust);
+  color: white;
+  font-weight: 700;
+}
+.trip-body .trip-place {padding: 0; text-align: left; border: 0; background: transparent; overflow-wrap: anywhere}
+.trip-place strong {font-size: 15px}
+.trip-place:hover strong {text-decoration: underline; text-underline-offset: .25em}
+.trip-address, .trip-leg, .trip-caption {color: var(--muted); font-size: 12px}
+.trip-address {display: block}
+.trip-leg {font-variant-numeric: tabular-nums}
+.trip-actions {gap: 5px}
+.trip-actions button {font-size: 16px; min-width: 36px; padding: 3px}
+.trip-actions .trip-remove, .trip-actions a {font-size: 12px; padding: 6px 8px}
+.trip-actions a {display: inline-flex; align-items: center; text-decoration: none}
+.trip-clear {margin-left: auto}
+.trip-caption, .trip-status:not(:empty) {margin-top: 9px}
+.trip-add .trip-caption {margin: 0}
+.trip-status:not(:empty) {color: var(--dark); font-weight: 650}
+@media (max-width: 760px) {
+  .trip-body, .trip-toggle {padding: 12px}
+  .trip-toggle {gap: 6px 9px; flex-wrap: wrap}
+  .trip-body button, .trip-body select, .trip-actions a {min-height: 40px}
+  .trip-actions button {min-width: 40px}
+  .trip-tools .trip-origin {flex-basis: 100%; text-align: left; padding-block: 0}
+  .trip-first {flex: 1; min-width: 50%; max-width: calc(100% - 92px)}
+  .trip-first select {max-width: none}
+  .trip-delta {margin-left: 0}
+  .trip-stop {grid-template-columns: 28px minmax(0, 1fr); gap: 7px 10px}
+  .trip-stop:not(:last-child)::before {top: 23px}
+  .trip-num {align-self: start}
+  .trip-actions {grid-column: 2; grid-row: 2; justify-self: end}
+  .trip-leg {grid-column: 2; grid-row: 2; justify-self: start}
+}
+@media (max-width: 500px) {
+  .trip-toggle .trip-summary {order: 1; flex-basis: 100%; font-size: 12px}
+  .trip-picker {flex-basis: 100%; width: 100%}
+  .trip-add button {width: 100%}
+  .trip-leg {grid-row: 2}
+  .trip-actions {grid-row: 3; justify-self: start}
+  .trip-footer {gap: 6px}
+  .trip-footer button {padding-inline: 8px}
+  .trip-clear {margin-left: 0}
+}
