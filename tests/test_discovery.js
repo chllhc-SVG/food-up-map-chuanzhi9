@@ -10,7 +10,7 @@ const names = ({visible}) => visible.map(p=>p.name);
 const sorted = ({ranks,visible}) => [...visible].sort((a,b)=>ranks.get(b).score-ranks.get(a).score);
 const place = (city,name) => snapshots[city].places.find(p=>p.name===name);
 
-// Fixed, manually reviewed reference list for these two bundled snapshots only.
+// Fixed reference list based on the names and titles in these two snapshots only.
 // This measures searchable noodle references (including pasta, 粉面 and 面线糊).
 // It does not assess restaurant quality, current menus or live operation.
 const noodleReferences = [
@@ -44,7 +44,7 @@ function previousSearch({places,catalog}, query) {
   });
 }
 
-test('双城固定快照回归 · 对照“面”的旧版子串搜索与人工核对清单', t=>{
+test('双城固定快照回归 · 对照“面”的旧版子串搜索与逐条核对清单', t=>{
   for (const [i,index] of [fz,wh].entries()) {
     const before = previousSearch(snapshots[i],'面');
     const after = names(results(index,'面'));

@@ -215,6 +215,7 @@ async function changeCity(id) {
   const n = ++s.cityLoad;
   resetStreet();
   s.city = id;
+  s.roads = [];
   s.manual = null;
   s.approx = false;
   $('approx').checked = false;
@@ -250,6 +251,7 @@ async function changeCity(id) {
     if (n !== s.cityLoad) return;
     if (!Array.isArray(d.places) || !Array.isArray(d.catalog)) throw new Error('目录格式不正确');
     s.data = d;
+    loadRoads(id, n);
     const catalogById = new Map(d.catalog.map((video) => [video.bvid, video]));
     s.links = new Map();
     d.places.forEach((p, i) => {
@@ -435,6 +437,12 @@ function choose(p, scroll = false, group = null) {
   if (!s.visible.includes(p)) {
     resetFilters();
     recompute();
+    if (!s.visible.includes(p)) {
+      $('notice').textContent = p.name + ' 在你的排除口味中。调整「暂时不吃」后可查看店铺。';
+      setTaste(true);
+      scrollToId('notice');
+      return;
+    }
   }
   s.sel = p;
   s.group = group;
@@ -515,10 +523,18 @@ function scoreInfo(p) {
       parts.append(tag('span', '', label + ' ' + (value > 0 ? '+' : '') + value));
   }
   fold.append(parts);
+  const sources = new Map();
   for (const evidence of r.evidence) {
+    const id = evidence.bvid || evidence.source;
+    if (!sources.has(id)) sources.set(id, { ...evidence, tags: [] });
+    sources.get(id).tags.push(evidence.tag);
+  }
+  for (const evidence of sources.values()) {
     const row = tag('p');
     row.append(
-      document.createTextNode(evidence.source + '「' + evidence.text + '」匹配 ' + evidence.tag + ' '),
+      document.createTextNode(
+        evidence.source + '「' + evidence.text + '」匹配 ' + evidence.tags.join('、') + ' ',
+      ),
     );
     if (evidence.bvid) row.append(link('原片 ↗', 'https://www.bilibili.com/video/' + evidence.bvid + '/'));
     fold.append(row);
@@ -690,11 +706,13 @@ document.querySelectorAll('[data-city]').forEach(
 );
 $('search').oninput = (e) => {
   s.q = e.target.value;
+  s.sel = null;
   s.plimit = s.vlimit = 12;
   recompute();
 };
 $('district').onchange = (e) => {
   s.district = e.target.value;
+  s.sel = null;
   s.plimit = s.vlimit = 12;
   recompute();
 };
@@ -730,8 +748,15 @@ $('online').onclick = toggleStreet;
 $('zoomin').onclick = () => zoom(0.5);
 $('zoomout').onclick = () => zoom(2);
 $('resetview').onclick = () => {
-  s.view = null;
-  drawMap(true);
+  const points = [...s.visible.filter(hasPoint), ...routeStops()];
+  if (trip.start()) points.push(trip.start());
+  s.view = bounds(points);
+  if (streetMap && points.length) {
+    streetMap.fitBounds(
+      points.map((p) => [p.lat, p.lon]),
+      { padding: [24, 24], maxZoom: 17 },
+    );
+  } else drawMap(true);
 };
 window.addEventListener('food-atlas:show-place', (event) => {
   const d = event.detail;

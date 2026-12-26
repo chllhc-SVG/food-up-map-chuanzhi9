@@ -1,4 +1,89 @@
 'use strict';
+// The optional linework cannot block search or let a slow response redraw the other city.
+async function loadRoads(city, generation) {
+  try {
+    const response = await fetch('./data/roads-' + city + '.json');
+    if (!response.ok) return;
+    const groups = await response.json();
+    if (generation !== s.cityLoad || !Array.isArray(groups)) return;
+    s.roads = groups.flatMap(({ name, level, lines }) =>
+      lines.map((coords) => {
+        let west = 180,
+          east = -180,
+          north = -90,
+          south = 90;
+        for (const [lon, lat] of coords) {
+          west = Math.min(west, lon);
+          east = Math.max(east, lon);
+          north = Math.max(north, lat);
+          south = Math.min(south, lat);
+        }
+        return { name, level, coords, west, east, north, south };
+      }),
+    );
+    if (!s.showStreet && s.data) drawPlot();
+  } catch {
+    if (generation === s.cityLoad) s.roads = [];
+  }
+}
+function drawRoads(plot, b, x, y, points) {
+  if (!s.roads?.length) return;
+  const paths = { 1: [], 2: [] },
+    labels = [];
+  const wide = b.east - b.west > 0.32;
+  const detail = b.east - b.west < 0.08;
+  const group = svg('g', {
+    'pointer-events': 'none',
+    'aria-label': '主城区主干道示意',
+    class: 'road-layer',
+    fill: 'none',
+  });
+  for (const road of s.roads) {
+    if (road.west > b.east || road.east < b.west || road.north < b.south || road.south > b.north) continue;
+    if (wide && road.level === 2) continue;
+    const coords = road.coords.map(([lon, lat]) => [x(lon), y(lat)]);
+    paths[road.level].push(
+      coords.map(([px, py], i) => (i ? 'L' : 'M') + px.toFixed(1) + ' ' + py.toFixed(1)).join(''),
+    );
+    const name = road.name;
+    if (!name || name.length > 9 || labels.length >= (wide ? 3 : 6) || labels.some((l) => l.name === name))
+      continue;
+    const candidates = coords.filter(([px, py]) => px > 65 && px < 575 && py > 46 && py < 258);
+    for (const [px, py] of candidates) {
+      if (labels.some((l) => Math.abs(l.x - px) < 116 && Math.abs(l.y - py) < 48)) continue;
+      if (points.some((p) => Math.abs(x(p.lon) - px) < 47 && Math.abs(y(p.lat) - py) < 32)) continue;
+      labels.push({ name, x: px, y: py });
+      break;
+    }
+  }
+  for (const level of [2, 1]) {
+    if (!paths[level].length) continue;
+    const d = paths[level].join('');
+    const width = (detail ? 4 : wide ? 1.25 : 2.2) * (level === 1 ? 1 : 0.67);
+    group.append(
+      svg('path', { d, stroke: '#d4ddcc', 'stroke-width': width + 0.8 }),
+      svg('path', { d, stroke: level === 1 ? '#fffdf5' : '#f8fbf6', 'stroke-width': width }),
+    );
+  }
+  for (const label of labels)
+    group.append(
+      svg(
+        'text',
+        {
+          x: label.x,
+          y: label.y,
+          'font-size': 10,
+          fill: '#6a7461',
+          stroke: '#f0f4e8',
+          'stroke-width': 3,
+          'paint-order': 'stroke',
+          'text-anchor': 'middle',
+        },
+        label.name,
+      ),
+    );
+  plot.append(group);
+}
 function bounds(points) {
   if (!points.length) {
     let c = cities[s.city];
@@ -139,12 +224,22 @@ function hydroCredit(hasLayer) {
         'https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-rivers-lake-centerlines/',
       ),
     );
-  } else
-    n.append(
-      link('© OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'),
-      document.createTextNode(' · '),
-      link('ODbL', 'https://opendatacommons.org/licenses/odbl/1-0/'),
-    );
+    n.append(document.createTextNode(' · '));
+  }
+  n.append(
+    link('© OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'),
+    document.createTextNode(' · '),
+    link('ODbL', 'https://opendatacommons.org/licenses/odbl/1-0/'),
+  );
+}
+function initialFrame(points) {
+  const city = cities[s.city];
+  const radius = s.city === 'fuzhou' ? 8 : 14;
+  const core = points.filter((p) => km(city, p) <= radius);
+  // Keep occasional suburban outliers accessible through 全览, without compressing the city centre.
+  if (core.length < 2 || core.length < points.length * 0.75) return points;
+  if (s.sel && hasPoint(s.sel) && !core.includes(s.sel)) core.push(s.sel);
+  return core;
 }
 function drawPlot() {
   const plot = $('plot'),
@@ -154,7 +249,6 @@ function drawPlot() {
   $('route-view').hidden = stops.length < 1;
   const start = trip.start();
   let included = stops.length ? [...stops] : [...points];
-  if (start && included.length) included.push(start);
   if (
     stops.length &&
     precise(s.sel || {}) &&
@@ -162,15 +256,16 @@ function drawPlot() {
     !stops.includes(s.sel)
   )
     included.push(s.sel);
-  if (
-    !stops.length &&
-    s.city === 'fuzhou' &&
-    s.data &&
-    points.length &&
-    s.visible.length === s.data.places.length
-  )
-    included = [...points, { lon: 119.22, lat: 26.008 }, { lon: 119.365, lat: 26.102 }];
+  if (!stops.length && s.data && points.length && s.visible.length === s.data.places.length) {
+    included = initialFrame(points);
+  }
+  if (start && included.length) included.push(start);
   const b = s.view || bounds(included);
+  const onMap = points.filter((p) => inside(p, b)).length;
+  $('mapname').textContent =
+    regionName() +
+    (stops.length ? '行程图' : '点位图') +
+    (onMap < points.length ? ' · 视野内 ' + onMap + ' 处' : '');
   s.mapUnit = b;
   const x = (v) => 22 + ((v - b.west) / (b.east - b.west)) * 594,
     y = (v) => 310 - ((v - b.south) / (b.north - b.south)) * 285;
@@ -194,6 +289,7 @@ function drawPlot() {
       svg('line', { x1: 18, y1: cy, x2: 616, y2: cy, stroke: '#c6d2bd', 'stroke-dasharray': '2 4' }),
     );
   }
+  drawRoads(plot, b, x, y, [...points, ...stops]);
   const hydro = addHydrography(plot, b, x, y, points);
   plot.append(svg('text', { x: 607, y: 19, fill: '#526b54', 'text-anchor': 'end', 'font-size': 11 }, '↑ 北'));
   const midLat = (b.south + b.north) / 2,
@@ -279,7 +375,7 @@ function drawPlot() {
     if (stops.includes(p) || !inside(p, b)) continue;
     const px = x(p.lon),
       py = y(p.lat),
-      k = Math.floor(px / 15) + ',' + Math.floor(py / 15);
+      k = Math.floor(px / 19) + ',' + Math.floor(py / 19);
     if (!bins.has(k)) bins.set(k, []);
     bins.get(k).push(p);
   }
@@ -308,14 +404,14 @@ function drawPlot() {
     );
     g.append(
       svg('circle', {
-        r: active ? 10 : cluster ? 8 : 5.5,
+        r: active ? 11 : cluster ? 9.5 : 6.5,
         fill: active ? '#a83b20' : cluster ? '#344f3c' : palette[p.precision],
         stroke: active ? '#fff5c8' : '#f7f6e6',
         'stroke-width': active ? 2.5 : 1.5,
       }),
     );
     if (cluster)
-      g.append(svg('text', { 'text-anchor': 'middle', y: 3, fill: 'white', 'font-size': 8 }, arr.length));
+      g.append(svg('text', { 'text-anchor': 'middle', y: 3.5, fill: 'white', 'font-size': 10 }, arr.length));
     else if (active) g.append(svg('circle', { r: 2.5, fill: 'white' }));
     const hit = () => {
       if (cluster) {
