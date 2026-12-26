@@ -45,6 +45,7 @@ def check_search(page):
 
 
 def check_map(page):
+    expect(page.locator("#plot .road-layer path").first).to_be_visible()
     page.locator("#trip-nav").click()
     picker = page.locator("#trip-add")
     for name in ["米丝林", "狼群斯", "裕莲茶楼"]:
@@ -66,6 +67,34 @@ def check_map(page):
     expect(page.locator("#trip-nav")).to_have_text("我的行程")
 
 
+def check_tile_outage(browser, origin):
+    """Block every non-loopback request before it goes out, including the optional street layer."""
+    with browser.new_context(locale="zh-CN", service_workers="block") as context:
+        blocked, errors = [], []
+
+        def isolate(route):
+            if route.request.url.startswith(origin + "/"):
+                return route.continue_()
+            blocked.append(route.request.url)
+            route.abort()
+
+        context.route("**/*", isolate)
+        page = context.new_page()
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(origin + "/")
+        page.locator("#search").fill("福噜面馆")
+        expect(page.locator("#detail h3")).to_have_text("福噜面馆")
+        expect(page.locator("#plot .road-layer path").first).to_be_visible()
+        assert not blocked, blocked
+        page.locator("#online").click()
+        expect(page.locator("#location")).to_contain_text("已恢复离线坐标图")
+        expect(page.locator("#online")).to_have_attribute("aria-pressed", "false")
+        expect(page.locator("#plot .road-layer path").first).to_be_visible()
+        expect(page.locator("#detail h3")).to_have_text("福噜面馆")
+        assert blocked and all(url.startswith("https://tile.openstreetmap.org/") for url in blocked), blocked
+        assert not errors, errors
+
+
 def main():
     origin = selected_origin()
     errors, external = [], []
@@ -84,9 +113,10 @@ def main():
                 page.close()
             assert not errors, errors
             assert not external, external
+            check_tile_outage(browser, origin)
         finally:
             browser.close()
-    print("PASS: desktop and phone search, preferences, radius, review, itinerary, risk and city isolation")
+    print("PASS: desktop and phone search, preferences, radius, review, itinerary, risk, city isolation and tile outage")
 
 
 if __name__ == "__main__":
