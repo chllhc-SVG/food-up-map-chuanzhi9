@@ -2,29 +2,34 @@
 
 import argparse
 from datetime import date, datetime
-from functools import partial
+import hashlib
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import mimetypes
 import os
 from pathlib import Path
 import re
+import socket
+import sys
 import tempfile
 import threading
-from urllib.parse import urlsplit
+from urllib.parse import unquote
 import webbrowser
 
 
 ROOT = Path(__file__).resolve().parent
 HOST, PORT = "127.0.0.1", 8794
+FALLBACK_PORT = 18794
 APP_ID = "food-up-map"
-ORIGIN = f"http://{HOST}:{PORT}"
+# Keep a double-click from opening a different copy or a stale process after an update.
+INSTANCE = hashlib.sha256(os.fsencode(ROOT) + Path(__file__).read_bytes()).hexdigest()
 DEST = ROOT / ".local" / "fuzhou-catalog.json"
 MAX_BYTES = 4 * 1024 * 1024
 STATIC = {
     "/": "index.html", "/index.html": "index.html", "/app.js": "app.js",
     "/styles.css": "styles.css", "/note.js": "note.js", "/geography.js": "geography.js",
+    "/discovery.js": "discovery.js", "/trip.js": "trip.js", "/trip.css": "trip.css",
+    "/national.css": "national.css", "/atlas.js": "atlas.js",
     "/data/wuhan.json": "data/wuhan.json",
     "/data/fuzhou.json": "data/fuzhou.json",
 }
@@ -32,6 +37,40 @@ for name in ("leaflet.js", "leaflet.css", "leaflet.js.map", "LICENSE", "SOURCE.t
              "images/marker-icon.png", "images/marker-icon-2x.png", "images/marker-shadow.png",
              "images/layers.png", "images/layers-2x.png"):
     STATIC["/vendor/leaflet/" + name] = "vendor/leaflet/" + name
+
+# Windows file associations sometimes label JavaScript as plain text.
+IMAGE_TYPES = {".webp": "image/webp", ".jpg": "image/jpeg", ".png": "image/png"}
+CONTENT_TYPES = {
+    **IMAGE_TYPES, ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+    ".html": "text/html; charset=utf-8", ".json": "application/json; charset=utf-8",
+    ".map": "application/json; charset=utf-8",
+}
+
+
+def public_file(path):
+    if path in STATIC:
+        target = ROOT / STATIC[path]
+    elif path.startswith("/assets/"):
+        parts = unquote(path[len("/assets/"):]).split("/")
+        if not all(re.fullmatch(r"[\w-][\w. -]*", p) and not p.endswith((".", " ")) for p in parts):
+            return None
+        target = ROOT.joinpath("assets", *parts)
+        if target.suffix.lower() not in IMAGE_TYPES:
+            return None
+    else:
+        return None
+    # Do not follow links or junctions to private files, even within the project.
+    try:
+        if target.is_file() and target.resolve(strict=True) == target:
+            return target
+    except (OSError, RuntimeError):
+        pass
+    return None
+
+
+def origin(port):
+    return f"http://{HOST}" + (f":{port}" if port != 80 else "")
+
 
 CAPTURE = """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>福州公开视频目录导入</title>
@@ -57,7 +96,7 @@ def parse_catalog(payload):
         if not isinstance(row, dict) or row.keys() != {"bvid", "title", "published"}:
             raise ValueError(f"第 {i} 行必须且只能包含 bvid、title、published。")
         code, title, published = row["bvid"], row["title"], row["published"]
-        if not isinstance(code, str) or not re.fullmatch(r"BV[0-9A-Za-z]{10}", code) or code in seen:
+        if not isinstance(code, str) or not re.fullmatch(r"BV[1-9A-HJ-NP-Za-km-z]{10}", code) or code in seen:
             raise ValueError(f"第 {i} 行 BV 号无效或重复。")
         if not isinstance(title, str) or not 1 <= len(title.strip()) <= 500 or any(ord(c) < 32 for c in title):
             raise ValueError(f"第 {i} 行标题无效。")
@@ -66,9 +105,8 @@ def parse_catalog(payload):
             valid_date = 946684800 <= published <= 4102444800
         elif isinstance(published, str) and 10 <= len(published) <= 40:
             try:
-                if len(published) == 10:
-                    date.fromisoformat(published)
-                else:
+                date.fromisoformat(published[:10])
+                if len(published) > 10:
                     datetime.fromisoformat(published.replace("Z", "+00:00"))
                 valid_date = True
             except ValueError:
@@ -82,9 +120,7 @@ def parse_catalog(payload):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def __init__(self, *args, import_enabled, **kwargs):
-        self.import_enabled = import_enabled
-        super().__init__(*args, **kwargs)
+    timeout = 10
 
     def respond(self, status, content, kind):
         self.send_response(status)
@@ -103,7 +139,7 @@ class Handler(BaseHTTPRequestHandler):
                      "application/json; charset=utf-8")
 
     def local_host(self):
-        return self.headers.get_all("Host", []) == [f"{HOST}:{PORT}"]
+        return self.headers.get_all("Host", []) == [self.server.origin.removeprefix("http://")]
 
     def do_HEAD(self):
         self.do_GET()
@@ -111,23 +147,27 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.message(403, "仅限本机地址。")
-        path = urlsplit(self.path).path
+        path = self.path.partition("?")[0]
         if path == "/health":
-            return self.respond(200, json.dumps({"appId": APP_ID, "message": "ok"}).encode(),
-                                "application/json; charset=utf-8")
-        if path == "/capture" and self.import_enabled:
+            health = {"appId": APP_ID, "message": "ok", "instance": INSTANCE,
+                      "importEnabled": self.server.import_enabled}
+            return self.respond(200, json.dumps(health).encode(), CONTENT_TYPES[".json"])
+        if path == "/capture" and self.server.import_enabled:
             return self.respond(200, CAPTURE.encode(), "text/html; charset=utf-8")
-        if path not in STATIC:
+        target = public_file(path)
+        if target is None:
             return self.message(404, "未找到。")
-        target = ROOT / STATIC[path]
-        if not target.is_file() or not target.resolve().is_relative_to(ROOT):
+        try:
+            content = target.read_bytes()
+        except OSError:
             return self.message(404, "未找到。")
-        self.respond(200, target.read_bytes(), mimetypes.guess_type(target.name)[0] or "application/octet-stream")
+        kind = CONTENT_TYPES.get(target.suffix.lower(), "text/plain; charset=utf-8")
+        self.respond(200, content, kind)
 
     def do_POST(self):
-        if self.path != "/capture" or not self.import_enabled:
+        if self.path != "/capture" or not self.server.import_enabled:
             return self.message(404, "未启用此入口。")
-        if not self.local_host() or self.headers.get_all("Origin", []) != [ORIGIN]:
+        if not self.local_host() or self.headers.get_all("Origin", []) != [self.server.origin]:
             return self.message(403, "来源不符。")
         if self.headers.get_content_type() != "application/json" or self.headers.get("Transfer-Encoding"):
             return self.message(415, "请使用 application/json。")
@@ -137,7 +177,6 @@ class Handler(BaseHTTPRequestHandler):
         size = int(lengths[0])
         if not 1 <= size <= MAX_BYTES:
             return self.message(413, "目录为空或超过 4 MiB。")
-        self.connection.settimeout(10)
         try:
             payload = self.rfile.read(size)
             if len(payload) != size:
@@ -155,17 +194,17 @@ class Handler(BaseHTTPRequestHandler):
                 DEST.parent.mkdir(exist_ok=True)
                 if DEST.parent.resolve() != DEST.parent:
                     return self.message(409, "导入目录位置无效。")
-                # Atomically expose the validated file after the write completes.
-                with tempfile.NamedTemporaryFile(dir=DEST.parent, delete=False) as handle:
-                    tmp = Path(handle.name)
-                    try:
-                        handle.write(content)
-                    except BaseException:
-                        handle.close()
-                        tmp.unlink(missing_ok=True)
-                        raise
+                # Publish atomically without replacing a file created by another process.
+                # Windows rename is no-clobber, including on volumes without hard links.
+                handle = tempfile.NamedTemporaryFile(dir=DEST.parent, delete=False)
+                tmp = Path(handle.name)
                 try:
-                    os.link(tmp, DEST)
+                    with handle:
+                        handle.write(content)
+                    if os.name == "nt":
+                        tmp.rename(DEST)
+                    else:
+                        os.link(tmp, DEST)
                 finally:
                     tmp.unlink(missing_ok=True)
         except FileExistsError:
@@ -175,40 +214,80 @@ class Handler(BaseHTTPRequestHandler):
         self.message(201, f"已保存 {len(rows)} 条公开视频元数据。")
 
 
-def our_server_is_running():
-    http = HTTPConnection(HOST, PORT, timeout=2)
+class LocalServer(ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR can allow two listeners with the same address.
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+    def __init__(self, port=0, import_enabled=False):
+        self.import_enabled = import_enabled
+        self.import_lock = threading.Lock()
+        super().__init__((HOST, port), Handler)
+        self.origin = origin(self.server_port)
+
+
+def our_server_is_running(port):
+    http = HTTPConnection(HOST, port, timeout=1)
     try:
         http.request("GET", "/health")
         response = http.getresponse()
-        return response.status == 200 and json.loads(response.read(512)).get("appId") == APP_ID
-    except (OSError, HTTPException, ValueError, AttributeError):
+        if response.status != 200:
+            return False
+        health = json.loads(response.read(512))
+        return (isinstance(health, dict) and health.get("appId") == APP_ID
+                and health.get("instance") == INSTANCE and health.get("importEnabled") is False)
+    except (OSError, HTTPException, ValueError, RecursionError):
         return False
     finally:
         http.close()
+
+
+def open_page(url):
+    try:
+        if webbrowser.open(url):
+            return
+    except (OSError, webbrowser.Error):
+        pass
+    print(f"请在浏览器中打开 {url}", file=sys.stderr, flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--catalog-import", action="store_true", help="enable one-time localhost catalog import")
     parser.add_argument("--open", action="store_true", help="open the map in your default browser")
+    parser.add_argument("--port", type=int, help=f"localhost port (default {PORT}, use 0 for a free port)")
     options = parser.parse_args()
-    if options.open and not options.catalog_import and our_server_is_running():
-        webbrowser.open(ORIGIN + "/")
-        return
-    try:
-        server = ThreadingHTTPServer((HOST, PORT), partial(Handler, import_enabled=options.catalog_import))
-    except OSError as exc:
-        if options.open and not options.catalog_import and our_server_is_running():
-            webbrowser.open(ORIGIN + "/")
-            return
-        raise SystemExit(f"Cannot start Food Up Map at {ORIGIN}: {exc}") from exc
+    if options.port is not None and not 0 <= options.port <= 65535:
+        parser.error("--port 必须在 0 至 65535 之间。")
+    # A consistent fallback keeps per-origin favorites available on the next double-click.
+    ports = [options.port if options.port is not None else PORT]
+    if options.open and options.port is None and not options.catalog_import:
+        ports.extend([FALLBACK_PORT, 0])
+    for port in ports:
+        try:
+            server = LocalServer(port, options.catalog_import)
+            break
+        except OSError as exc:
+            if options.open and not options.catalog_import and port and our_server_is_running(port):
+                print(origin(port) + "/", flush=True)
+                open_page(origin(port) + "/")
+                return
+            if port == ports[-1]:
+                raise SystemExit(f"无法在 {HOST}:{port} 启动地图，请尝试 python server.py --port 0。{exc}") from exc
+            print(f"端口 {port} 不可用，正在切换端口。收藏和复核记录按浏览器地址分别保存。", file=sys.stderr)
     with server:
-        server.import_lock = threading.Lock()
-        print(ORIGIN + ("/capture" if options.catalog_import else "/"), flush=True)
+        url = server.origin + ("/capture" if options.catalog_import else "/")
+        print(url, flush=True)
         if options.open:
-            # The server is already bound and listening before the browser gets the URL.
-            threading.Thread(target=webbrowser.open, args=(ORIGIN + "/",), daemon=True).start()
-        server.serve_forever()
+            threading.Thread(target=open_page, args=(url,), daemon=True).start()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
 
 
 if __name__ == "__main__":
