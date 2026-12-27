@@ -69,4 +69,11 @@ tbody th{background:none;white-space:nowrap;font-size:15px}
 .strip{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:16px 0;border-top:1px solid var(--rule)}
 .strip .eyebrow{flex:0 0 95px}.strip>p{flex:1}
 .paper{background:white}
+.route-story{width:100%;height:auto;display:block}
+.big{font-size:29px;line-height:1.42;margin:7px 0 9px;font-weight:710}
+.benchmark td,.benchmark th{padding:9px 6px;text-align:right;white-space:nowrap}
+.benchmark th:first-child{text-align:left}
+.benchmark tbody tr:last-child td{font-weight:660;color:var(--pine)}
+.qa td,.qa th{padding:8px 11px}
+.ranges{font-family:"Noto Sans SC","Microsoft YaHei",sans-serif}
 @media screen{section{margin:14px auto;box-shadow:0 0 20px #1232}}
