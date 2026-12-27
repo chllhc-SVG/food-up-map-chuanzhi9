@@ -64,3 +64,50 @@ test('confirm one dish on one shop only, protect both negative and unrelated men
   assert.ok(!index.search({ q: '泡芙' }).visible.some((x) => x.name === 'bitter shop'));
   assert.ok(!index.search({ q: '焙茶龙眼' }).visible.includes(place));
 });
+
+test('an explicit objection outranks a name match at exactly one branch, independent of approval order', () => {
+  const data = cities[0];
+  const raw = seeds(data);
+  for (const [dish, liked] of [
+    ['咖啡', '拿破仑'],
+    ['扁肉', '炸芋泥'],
+  ]) {
+    const neg = raw.find((r) => r.stance === 'negative' && r.dish === dish);
+    const p = data.places.find((p) => p.name === neg.place);
+    const row = { ...neg, address: p.address || '' };
+    const pos = { ...row, stance: 'positive' };
+    const alt = { ...raw.find((r) => r.place === row.place && r.dish === liked), address: row.address };
+    const base = D.create(data).search({ tag: dish, recommendOnly: true }).visible;
+    assert.ok(base.includes(p));
+    for (const confirmed of [
+      [row, alt],
+      [row, pos, alt],
+      [pos, row, alt],
+    ]) {
+      const index = D.create({ ...data, confirmed });
+      const result = index.search({ tag: dish, recommendOnly: true });
+      assert.deepEqual(
+        result.visible,
+        base.filter((q) => q !== p),
+      );
+      assert.ok(!index.search({ q: dish }).visible.includes(p));
+      assert.ok(result.intent.notices.some((x) => x.includes('不推荐')));
+      assert.ok(index.search({ q: liked }).visible.includes(p));
+      assert.ok(index.search({ q: p.name }).visible.includes(p));
+      assert.equal(index.search({ prefer: [dish] }).ranks.get(p).parts.taste, 0);
+      if (dish === '扁肉') assert.ok(!index.search({ tag: '小吃' }).visible.includes(p));
+    }
+  }
+});
+
+test('a person can explicitly approve a bare category without matching the same character in addresses', () => {
+  const data = cities[0];
+  const p = data.places.find((p) => p.name === '三甘室');
+  const row = { place: p.name, address: p.address || '', bvid: 'BV1N17e6HEq2', stance: 'positive' };
+  for (const dish of ['面', '粉', '鱼']) {
+    const index = D.create({ ...data, confirmed: [{ ...row, dish, quote: '测试 ' + dish + ' 好吃' }] });
+    assert.equal(index.search({ q: dish }).ranks.get(p).parts.taste, 4);
+    assert.equal(index.search({ tag: dish }).ranks.get(p).evidence[0].source, '个人核准菜品');
+    assert.ok(!index.search({ avoid: [dish] }).visible.includes(p));
+  }
+});

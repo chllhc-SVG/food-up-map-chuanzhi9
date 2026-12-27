@@ -76,9 +76,13 @@
       (v.stance === 'historical_closure' || closing(v.title)));
   }
 
-  function findEvidence(docs, tag) {
+  function findEvidence(docs, tag, dismissed) {
+    if (dismissed?.has(tag)) return null;
     for (const d of docs) {
-      const text = Object.hasOwn(foods,tag) ? d.norm.match(foods[tag])?.[0] : d.norm.includes(tag) && tag;
+      // Bare category names such as 面 are meaningful in a confirmed field only.
+      const text = d.record && canonical(d.norm) === tag ? d.norm :
+        Object.hasOwn(foods,tag) ? d.norm.match(foods[tag])?.[0] : d.norm.includes(tag) && tag;
+      if (text && dismissed?.has(canonical(text))) continue;
       if (text) return {tag, source:d.source, text:d.text, match:text, bvid:d.bvid,
         ...(d.record ? {record:d.record} : {})};
     }
@@ -240,26 +244,41 @@
       links.get(v.bvid).add(p);
     }
     const records = places.map(p=>describe(p,byId,links));
-    const verifiedDishes = new Set(), byFilm=new Map();
+    const verifiedDishes = new Set(), byFilm=new Map(), positives=[];
     // Each approved ingredient is attached to one branch, never to all the
     // shops in a compilation. A quote can mention adjacent shops and must
     // never become an unscoped food search document.
     for(const item of confirmed) {
-      if(!item?.dish || typeof item.dish!=='string' || !norm(item.quote).includes(norm(item.dish))
+      if(!item?.dish || typeof item.dish!=='string' || !norm(item.dish) || !compact(item.quote).includes(compact(item.dish))
          || !byId.has(item.bvid)) continue;
       const r=records.find(row=>row.p.name===item.place && (row.p.address||'')===item.address &&
         links.get(item.bvid)?.has(row.p));
       if(!r) continue;
       const d={...documentOf('个人核准菜品',item.dish,item.bvid),record:item};
       r.exclude.push(d);
-      if(item.stance!=='positive'||!r.eligible) continue;
+      if(item.stance==='negative') {
+        (r.dismissed ||= new Set()).add(canonical(item.dish));
+        verifiedDishes.add(d.norm);
+      }
+      if(item.stance==='positive' && r.eligible) positives.push({r,d});
+    }
+    // A confirmed objection to this dish wins over a name/title hit and
+    // conflicting approvals, independent of record order. Preserve the rest of the menu.
+    for (const {r,d} of positives) {
+      if (r.dismissed?.has(canonical(d.norm))) continue;
       r.docs.unshift(d);
       r.text+=' '+d.norm;
       verifiedDishes.add(d.norm);
-      if (!byFilm.has(item.bvid)) byFilm.set(item.bvid,[]);
-      byFilm.get(item.bvid).push(d);
+      if (!byFilm.has(d.bvid)) byFilm.set(d.bvid,[]);
+      byFilm.get(d.bvid).push(d);
     }
-    const tags = keywords.map(name=>({name, count:records.filter(r=>r.eligible && findEvidence(r.docs,name)).length})).filter(t=>t.count);
+    const objections = records.filter(r=>r.dismissed);
+    for (const r of objections) {
+      const note='个人核准「'+[...r.dismissed].join('、')+'」为不推荐';
+      r.warning=[r.warning,note].filter(Boolean).join('。');
+    }
+    const hit = (r,word) => findEvidence(r.docs,word,r.dismissed);
+    const tags = keywords.map(name=>({name, count:records.filter(r=>r.eligible && hit(r,name)).length})).filter(t=>t.count);
     const filmsIndex = catalog.map(v=>{
       const related = [...(links.get(v.bvid) || [])];
       const names = [...(v.namedPlaces || []), ...related.map(p=>p.name)];
@@ -279,18 +298,21 @@
       const intent = parse(options, region, districtNames, literal, exact);
       const {tag,want,prefer,avoid,terms,districts,radiusKm} = intent;
       const words = unique([tag,...want,...prefer]);
+      if (objections.some(r=>words.some(w=>r.dismissed.has(w)))) {
+        intent.notices.push('已核准为「不推荐」的同一道菜不参与该店匹配。可搜索完整店名核对原片。');
+      }
       const ranks = new Map(), visible = [];
       const matches = r => terms.every(t=>r.text.includes(t)) &&
         !avoid.some(word=>findEvidence(r.exclude || r.docs,word)) &&
-        (!tag || findEvidence(r.docs,tag)) &&
-        (!want.length || want.some(word=>findEvidence(r.docs,word)));
+        (!tag || hit(r,tag)) &&
+        (!want.length || want.some(word=>hit(r,word)));
       for (const r of records) {
         const p = r.p;
         if ((district && district !== p.district) || (districts.length && !districts.includes(p.district)) ||
             (recommendOnly && !r.eligible) || (include && !include(p)) || !matches(r)) continue;
         const km = origin && distance && r.point ? distance(p) : Infinity;
         if (radiusKm !== null && (!Number.isFinite(km) || km > radiusKm)) continue;
-        const evidence = words.map(word=>findEvidence(r.docs,word)).filter(Boolean);
+        const evidence = words.map(word=>hit(r,word)).filter(Boolean);
         ranks.set(p, rank(r,evidence,km,origin));
         visible.push(p);
       }
