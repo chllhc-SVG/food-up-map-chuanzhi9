@@ -16,6 +16,8 @@ TITLE = "美食UP主的榜单推荐——基于定位的个性化美食地图微
 SOURCE = "评审源码.zip"
 BUNDLE = "完整开发历史.bundle"
 MOVIE = "国赛演示.mp4"
+MOVIE_INPUT = "国赛创新演示.mp4"
+SAMPLE = "字幕识别练习.mp4"
 DOCUMENT = "国赛作品说明.pdf"
 PORTABLE = "双城美食地图.html"
 ARCHIVE = "国赛完整作品.zip"
@@ -41,7 +43,9 @@ def check_movie(path):
         raise ValueError("请复核演示分辨率、时长和 AI 协作章节。")
     invoke("ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", path, "-map", "0:v", "-map", "0:a",
            "-f", "null", "-")
+    chapters = [{"start": float(c["start_time"]), "title": c["tags"]["title"]} for c in info["chapters"]]
     return {"video": video["codec_name"], "audio": audio["codec_name"], "resolution": [1920, 1080],
+            "chapters": chapters,
             "duration_seconds": duration, "collaboration_seconds": round(seconds, 3), "full_decode": True}
 
 
@@ -56,7 +60,8 @@ def snapshot(root, stage, head):
             if b"\r\n" not in data or b"\n" in data.replace(b"\r\n", b""):
                 raise ValueError(f"{name} 需要 Windows 换行。")
         for name in ("README.md", "requirements.txt", ".env.example", "docs/prompts/迭代索引.md",
-                     "docs/prompts/核心对话导出.json", "docs/国赛迭代.md", "competition/" + DOCUMENT):
+                     "docs/prompts/核心对话导出.json", "docs/prompts/国赛创新迭代.md",
+                     "docs/国赛迭代.md", "docs/" + SAMPLE, "competition/" + DOCUMENT):
             if not z.read(name):
                 raise ValueError("缺少 " + name)
         z.extractall(root)
@@ -77,8 +82,14 @@ def build(stage, work, edge_all):
     source = work / "snapshot"
     report = {"commit": head, "commits_in_bundle": snapshot(source, stage, head)}
     shutil.copyfile(source / "competition" / DOCUMENT, stage / DOCUMENT)
-    shutil.copyfile(DELIVERY / MOVIE, stage / MOVIE)
+    shutil.copyfile(DELIVERY / MOVIE_INPUT, stage / MOVIE)
+    shutil.copyfile(source / "docs" / SAMPLE, stage / SAMPLE)
     report["movie"] = check_movie(stage / MOVIE)
+    minutes, seconds = divmod(round(report["movie"]["duration_seconds"]), 60)
+    timeline = "\n".join(
+        f"{int(c['start']) // 60:02d}:{int(c['start']) % 60:02d}  {c['title']}"
+        for c in report["movie"]["chapters"]
+    )
 
     def python(script, *args):
         return invoke(sys.executable, "-X", "utf8", "-B", script, *args, cwd=source)
@@ -88,6 +99,19 @@ def build(stage, work, edge_all):
     report["source_tests"] = json.loads(python("tests/verify_clean_release.py", "--zip", stage / SOURCE, *flags))
     if edge_all:
         report["portable_tests"] = python("tests/check_portable.py", stage / PORTABLE).splitlines()
+        if sys.platform == "win32":
+            report["ocr_tests"] = python("tests/check_ocr.py", stage / SAMPLE)
+    if shutil.which("node"):
+        bench = json.loads(invoke("node", "scripts/benchmark_planner.js", "面", "甜品",
+                                  "1200", "--json", cwd=source))
+        summary = bench["combined"]
+        measured = ("comparable", "shorter", "savedAtLeast500", "greedyWithinBudget", "jointWithinBudget")
+        if tuple(summary[k] for k in measured) != (273, 158, 94, 57, 60):
+            raise ValueError("试算结果与国赛说明不一致。请重新核对两城快照。")
+        report["pair_benchmark"] = {
+            "query": "面 → 甜品，直线合计不超过 1200 米",
+            "combined": summary, "by_city": {k: v["stats"] for k, v in bench["cities"].items()}
+        }
     (stage / "验收报告.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (stage / "评审入口.txt").write_text(f"""{TITLE}
 第九届传智杯 · AI 创新应用挑战赛 · 国赛
@@ -95,25 +119,34 @@ Git 版本 {head}，含沿革共 {report['commits_in_bundle']} 个提交。
 
 一　直接使用
 解压后用 Edge 或 Chrome 打开《{PORTABLE}》，不需要安装 Python 或申请密钥。
-两城目录、主干道、匹配分和行程可断网查看。联网才能播放原片、在外部地图搜店或加载街道底图。
+双城选店、字幕分析、个人核准和行程可离线使用。在线原片、外部地图和联网街道底图需要网络。
+如要从视频画面读取字幕，请看第三节。手机演示使用 Edge 模拟视口。
 
-二　试一次午餐，再排一次行程
-福州手选米丝林作起点，输入“鼓楼区 2公里内 想吃面 不要牛肉”。对照福噜面馆的原片和匹配分。
-清除筛选与起点。在空行程依次加入米丝林、狼群斯、裕莲茶楼，点“顺路优化”。
-直线合计从 8.67 公里变为 4.59 公里。请另行确认道路和营业情况。
-切换武汉搜“三怪牛肉炒饭”，可从同一店铺回看两期视频。
+二　两分钟试用，建议用全新浏览器窗口
+1. 在福州首页搜索框粘贴下列整句，按回车。
+从 La Mesca 出发，先吃面，再吃甜品，全程不超过 1.2 公里
+32 组里只有 1 组符合。选福噜面馆再去 BUONO BUONO，两段直线约 1163 米，比逐站最近少约 605 米。
+2. 上限改成 1000 米，最少需放宽 163 米。先恢复 1200 米，锁定第一站，跳过第二站。
+同意调整至 1603 米后可换成 jili糖水。采用方案才会写入行程。实际道路、营业情况须另行确认。
+3. “拆解原片”中点“试用 AI 摘要”。对照福噜面馆原片核实“咸蛋黄狮子头”，核准后可按菜找店和规划。
+摘要只跳原片，带时字幕可回看对应时间。可撤销个人记录。切到武汉搜“三怪牛肉炒饭”查看同店两期。
 
-三　演示和技术说明
-《{MOVIE}》约 6 分 38 秒，含 1080p 实录、普通话合成旁白和字幕。
-00:12 福州筛选和原片　01:14 三站行程　02:00 武汉手机模拟视口
-02:59 至 05:41 省赛阶段 AI 协作记录回放　05:41 国赛版复验　06:10 运行方式
-《{DOCUMENT}》含两城案例、检索对照、行程算法、原始反馈、架构与验收方法。
+三　试用画面字幕识别（可选）
+Windows 需 Python 3.10+ 和系统简体中文识别组件。解压《{SOURCE}》，双击“启动.cmd”并保留窗口。
+进入“拆解原片”，展开“从本地视频读取画面字幕”，选本包《{SAMPLE}》，从 0 秒开始，
+选择“每 2 秒”并点“识别画面”，核对五条文字后点“样片练习”。店铺虚构，练习不会写入个人记录。
+其他环境可点“试用模拟字幕”。画面时间为取样点，使用真实资料需有权使用并核对原片及分店。
 
-四　复现与过程核对
-解压《{SOURCE}》，参阅 README.md。Python 3.10+ 可运行，Windows 双击“启动.cmd”。
+四　演示和技术说明
+《{MOVIE}》约 {minutes} 分 {seconds} 秒，含 1080p 实录、普通话合成旁白和字幕。
+{timeline}
+《{DOCUMENT}》含使用案例、方法与局限、双城对照实验、原始反馈、架构和验收方法。
+
+五　复现与过程核对
+解压《{SOURCE}》，参阅 README.md。执行 node scripts/benchmark_planner.js 面 甜品 1200 可复算双城模拟结果。
 “一键验收.cmd”用于隔离测试。验收报告.json 对应本包源码，校验值SHA256.txt 可复核各文件。
 docs/prompts/迭代索引.md 与 核心对话导出.json 保留三项迭代的原话、反馈与修正。
-docs/国赛迭代.md 记录晋级后的排查与验证。源码 competition 目录内旧版材料仅供对照。
+docs/prompts/国赛创新迭代.md 与 docs/国赛迭代.md 记录晋级后的排查与验证。旧版材料仅供对照。
 如需在本机核对提交历史，进入本文件所在目录，执行以下两条命令。
 git clone "{BUNDLE}" food-up-map
 git -C food-up-map log --reverse --oneline
@@ -151,6 +184,6 @@ def package(edge_all, destination):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--edge-all", action="store_true", help="Run browser workflows and standalone offline tests.")
-    cli.add_argument("--output", type=Path, default=DELIVERY / "国赛最终版", help="New destination directory.")
+    cli.add_argument("--output", type=Path, default=DELIVERY / "国赛创新版", help="New destination directory.")
     options = cli.parse_args()
     package(options.edge_all, options.output.resolve())
