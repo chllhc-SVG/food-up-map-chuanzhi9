@@ -13,6 +13,20 @@ from playwright.sync_api import expect, sync_playwright
 def exercise(page, url):
     page.goto(url)
     expect(page.locator("#videocount")).to_have_text("293 条视频")
+    page.locator("#plan-tab").click()
+    expect(page.locator(".p-count")).to_contain_text("1 / 32")
+    page.locator("#plan-budget").fill("1000")
+    expect(page.locator("#plan-relax")).to_contain_text("1163")
+    page.locator("#evidence-tab").click()
+    page.locator("#ev-example").click()
+    expect(page.locator("#ev-rows mark").first).to_have_text("咸蛋黄狮子头")
+    page.locator("#ev-rows .ev-confirm").first.click()
+    page.locator("#approved button").first.click()
+    expect(page.locator("#detail h3")).to_have_text("福噜面馆")
+    page.locator("#evidence-tab").click()
+    page.locator("#ev-saved .ev-remove").click()
+    page.locator("#find-tab").click()
+    page.locator("#reset").click()
     expect(page.locator("#plot .road-layer path").first).to_be_visible()
     expect(page.locator('script[type="application/json"][id^="map-data-"]')).to_have_count(4)
     expect(page.locator('script[src],link[rel="stylesheet"]')).to_have_count(0)
@@ -85,7 +99,7 @@ def check(path):
                     page.on("request", audit)
                     exercise(page, url)
                     assert not extra_requests and not errors, (extra_requests, errors)
-                    print(f"PASS: offline file, {width}px, search, sources, notes, 3-stop trip, both cities. "
+                    print(f"PASS: offline file, {width}px, search, sources, notes, 3-stop trip, paired planning, evidence, both cities. "
                           "No other files or network requests.")
         finally:
             browser.close()

@@ -125,7 +125,7 @@ def check_edge(origin, city_counts):
 
 def check_workflows(fresh, origin):
     results = {}
-    for name in ("check_locations.py", "check_notes.py", "check_trip.py", "check_national.py"):
+    for name in ("check_locations.py", "check_notes.py", "check_trip.py", "check_national.py", "check_pairs.py", "check_evidence.py"):
         if not (fresh / "tests" / name).is_file():
             raise ValueError(f"源码缺少 tests/{name}，如只验收双城基础交互可使用 --edge。")
         run = subprocess.run([sys.executable, "-B", "-X", "utf8", f"tests/{name}", origin], cwd=fresh,
@@ -245,7 +245,7 @@ if __name__ == "__main__":
         counts = report["city_counts"]
         print(f"视频目录含福州 {counts['fuzhou']} 条、武汉 {counts['wuhan']} 条。")
         if args.edge_all:
-            print("Edge 双城基础交互、定位、视频复核、行程与国赛专项验收通过。")
+            print("Edge 双城基础交互、定位、视频复核、行程、联合选店与片段证据验收通过。")
         elif args.edge:
             print("Edge 双城基础交互验收通过。")
         else:
