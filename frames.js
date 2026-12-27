@@ -76,6 +76,7 @@ function setupFrames(review) {
     clip.value = '';
     text.value = '';
     status.textContent = '';
+    send.disabled = practice.disabled = false;
     run.disabled = true;
     pane.open = false;
   }
@@ -86,14 +87,37 @@ function setupFrames(review) {
         status.textContent = '请先读取或粘贴带时间的字幕。';
         return;
       }
+      // Never associate the teaching fixture with a real creator, even when a BV is already selected.
+      const line = text.value.replace(/\s+/g, '');
+      if (
+        clip.files[0]?.name === '字幕识别练习.mp4' ||
+        (line.includes('云角小馆') && line.includes('初夏甜铺'))
+      ) {
+        status.textContent = '这是虚构样片，请点「样片练习」。样片内容不能关联真实原片。';
+        practice.focus();
+        return;
+      }
       if (!review.bvid() || !s.data?.catalog.some((v) => v.bvid === review.bvid())) {
         status.textContent = '请先在下方「原片」选择与视频一致的 BV 号。';
         $('ev-bvid').focus();
         return;
       }
+      const batch = generation;
+      const selected = review.bvid();
+      const incoming = text.value;
+      const previous = $('ev-text').value;
       const transfer = () => {
+        if (
+          batch !== generation ||
+          selected !== review.bvid() ||
+          incoming !== text.value ||
+          previous !== $('ev-text').value
+        ) {
+          status.textContent = '视频、原片或文字已改变。请核对后重新送入。';
+          return;
+        }
         video.pause();
-        review.importText(text.value, { source: 'ocr', analyze: true });
+        review.importText(incoming, { source: 'ocr', analyze: true });
         scrollToId('evidence-root');
       };
       if ($('ev-text').value.trim() && $('ev-text').value !== text.value) {
@@ -160,6 +184,7 @@ function setupFrames(review) {
     if (url) URL.revokeObjectURL(url);
     text.value = '';
     status.textContent = '读取本地视频…';
+    send.disabled = practice.disabled = false;
     video.hidden = false;
     run.disabled = true;
     url = URL.createObjectURL(f);
@@ -197,6 +222,7 @@ function setupFrames(review) {
       delta = Number(step.value);
     video.pause();
     run.disabled = true;
+    send.disabled = practice.disabled = true;
     const rgba = tag('canvas'),
       ctx = rgba.getContext('2d'),
       width = video.videoWidth,
@@ -248,7 +274,7 @@ function setupFrames(review) {
     } catch (e) {
       if (n === generation) status.textContent = e.message || '画面识别不可用，请导入字幕。';
     } finally {
-      if (n === generation) run.disabled = false;
+      if (n === generation) run.disabled = send.disabled = practice.disabled = false;
     }
   }
   return { reset: clear, pause: () => video.pause() };

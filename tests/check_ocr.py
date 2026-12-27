@@ -34,6 +34,11 @@ def check(sample):
             words=["云角小馆","牛肉面","不推荐","初夏甜铺","蛋糕"]
             for i,word in enumerate(words):
                 assert cues[i].startswith(f"00:00:{2*i:02d} ") and word in cues[i], cues
+            q("#ev-example").click()
+            before=q("#ev-text").input_value()
+            q("#frame-send").click()
+            expect(q("#frame-status")).to_contain_text("虚构样片")
+            expect(q("#ev-text")).to_have_value(before)
             q("#frame-practice").click()
             expect(q("#ev-status")).to_contain_text("虚构")
             expect(q("#ev-saved")).to_be_empty()
