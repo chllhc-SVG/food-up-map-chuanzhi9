@@ -30,7 +30,7 @@ function setupStudio() {
   });
   const frames = setupFrames(review);
   const labels = { positive: '推荐', mixed: '有褒有贬', neutral: '提及', negative: '有保留' };
-  const dishes = () => [...new Set(activeRows.filter((r) => r.stance === 'positive').map((r) => r.dish))];
+  const dishes = () => s.discovery?.approvedDishes || [];
   const m = (n) => Math.round(n).toLocaleString('zh-CN') + ' 米';
   const action = (title, fn, id, cls = '') => {
     const x = btn(title, fn, cls);

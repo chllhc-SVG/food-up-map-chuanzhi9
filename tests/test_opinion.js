@@ -85,6 +85,7 @@ test('an explicit objection outranks a name match at exactly one branch, indepen
       [pos, row, alt],
     ]) {
       const index = D.create({ ...data, confirmed });
+      assert.deepEqual(index.approvedDishes, [liked]);
       const result = index.search({ tag: dish, recommendOnly: true });
       assert.deepEqual(
         result.visible,
@@ -110,4 +111,21 @@ test('a person can explicitly approve a bare category without matching the same 
     assert.equal(index.search({ tag: dish }).ranks.get(p).evidence[0].source, '个人核准菜品');
     assert.ok(!index.search({ avoid: [dish] }).visible.includes(p));
   }
+});
+
+test('a shop marked closed keeps its archive but adds no shortcut to a new dish', () => {
+  const data = cities[0];
+  const bvid = 'BV1Qv4y1J7AQ';
+  const p = data.places.find((p) => p.videos.some((v) => v.bvid === bvid));
+  const fake = {
+    place: p.name,
+    address: p.address || '',
+    bvid,
+    stance: 'positive',
+    dish: '试验菜',
+    quote: '试验菜好吃',
+  };
+  const index = D.create({ ...data, confirmed: [fake] });
+  assert.deepEqual(index.approvedDishes, []);
+  assert.ok(index.search({ q: p.name }).visible.includes(p));
 });

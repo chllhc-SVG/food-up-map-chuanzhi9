@@ -320,7 +320,8 @@
       const films = filmsIndex.filter(r=>(!local || r.related.some(p=>ranks.has(p))) && matches(r)).map(r=>r.v);
       return {visible,films,ranks,intent};
     }
-    return {tags,search};
+    const approvedDishes = unique([...byFilm.values()].flat().map(d=>d.record.dish));
+    return {tags,search,approvedDishes};
   }
   const api = Object.freeze({create, isClosed, videoCaution, keywords});
   if (typeof module === 'object' && module.exports) module.exports = api;
