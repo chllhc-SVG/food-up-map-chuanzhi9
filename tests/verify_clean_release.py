@@ -140,7 +140,7 @@ def prepare(fresh, args):
     fresh.mkdir()
     if args.local:
         patterns = ("server.py", "index.html", "*.js", "*.css", "*.cmd", "data/*.json", "docs/*.json",
-                    "vendor/leaflet/**/*", "assets/**/*", "scripts/*.py", "tests/*.py", "tests/*.js")
+                    "vendor/leaflet/**/*", "assets/**/*", "scripts/*.py", "scripts/*.ps1", "tests/*.py", "tests/*.js")
         for pattern in patterns:
             for path in ROOT.glob(pattern):
                 if path.is_file() and path.resolve() == path:

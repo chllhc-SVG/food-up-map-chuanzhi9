@@ -1,6 +1,9 @@
 """Serve the offline map. Optional --catalog-import enables a single local import."""
 
 import argparse
+import base64
+import binascii
+import subprocess
 from datetime import date, datetime
 import hashlib
 from http.client import HTTPConnection, HTTPException
@@ -121,6 +124,34 @@ def parse_catalog(payload):
     return rows
 
 
+def screen_text(body):
+    """Decode only small, user-selected canvas crops via the local Windows recognizer."""
+    rows = body.splitlines()
+    if not 1 <= len(rows) <= 10:
+        raise ValueError("每次请选择 1 到 10 张画面。")
+    pixels = 0
+    for line in rows:
+        raw = base64.b64decode(line, validate=True)
+        if len(raw) < 48 or raw[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR":
+            raise ValueError("只能识别 PNG 画面。")
+        w, h = int.from_bytes(raw[16:20], "big"), int.from_bytes(raw[20:24], "big")
+        pixels += w*h
+        if not (12 <= w <= 2000 and 12 <= h <= 2000 and pixels <= 12000000):
+            raise ValueError("画面过大，请缩小选取范围。")
+    if os.name != "nt":
+        raise OSError("Windows required")
+    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    script = ROOT / "scripts/frame_text.ps1"
+    result = subprocess.run([str(shell), "-NoProfile", "-NonInteractive", "-File", str(script)],
+                            input=b"\n".join(rows), capture_output=True, timeout=30, check=True,
+                            creationflags=subprocess.CREATE_NO_WINDOW)
+    values = json.loads(result.stdout)
+    if not isinstance(values, list) or len(values) != len(rows) or not all(isinstance(v, str) for v in values):
+        raise OSError("OCR return shape")
+    # The zh-Hans engine inserts word spaces even between two Chinese characters.
+    return [re.sub(r"(?<=[\u3400-\u9fff])\s+(?=[\u3400-\u9fff])", "", v).strip() for v in values]
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 10
 
@@ -170,7 +201,35 @@ class Handler(BaseHTTPRequestHandler):
         kind = CONTENT_TYPES.get(target.suffix.lower(), "text/plain; charset=utf-8")
         self.respond(200, content, kind)
 
+    def handle_frames(self):
+        if not self.local_host() or self.headers.get_all("Origin", []) != [self.server.origin]:
+            return self.message(403, "仅限从当前地图发起识别。")
+        if self.headers.get_content_type() != "application/octet-stream" or self.headers.get("Transfer-Encoding"):
+            return self.message(415, "需要画面数据。")
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,8}", lengths[0]):
+            return self.message(411, "需要画面长度。")
+        size = int(lengths[0])
+        if not 1 <= size <= 12 * 1024 * 1024:
+            return self.message(413, "画面过大，请缩短取样。")
+        if not self.server.frame_lock.acquire(blocking=False):
+            return self.message(429, "正在分析另一组画面，请稍后重试。")
+        try:
+            payload = self.rfile.read(size)
+            if len(payload) != size:
+                return self.message(400, "画面不完整。")
+            values = screen_text(payload)
+            return self.respond(200, json.dumps({"frames":values}).encode(), CONTENT_TYPES[".json"])
+        except (ValueError, binascii.Error):
+            return self.message(400, "画面格式或尺寸不支持，请换一帧。")
+        except (OSError, subprocess.SubprocessError):
+            return self.message(503, "需要支持简体中文识别的 Windows 及可用的本地脚本。可直接导入 SRT 或粘贴字幕。")
+        finally:
+            self.server.frame_lock.release()
+
     def do_POST(self):
+        if self.path == "/frame-text":
+            return self.handle_frames()
         if self.path != "/capture" or not self.server.import_enabled:
             return self.message(404, "未启用此入口。")
         if not self.local_host() or self.headers.get_all("Origin", []) != [self.server.origin]:
@@ -232,6 +291,7 @@ class LocalServer(ThreadingHTTPServer):
     def __init__(self, port=0, import_enabled=False):
         self.import_enabled = import_enabled
         self.import_lock = threading.Lock()
+        self.frame_lock = threading.Lock()
         super().__init__((HOST, port), Handler)
         self.origin = origin(self.server_port)
 

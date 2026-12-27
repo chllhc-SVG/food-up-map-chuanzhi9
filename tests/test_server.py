@@ -43,6 +43,17 @@ def request(httpd, path, method="GET", body=None, **headers):
 
 
 class ServiceTests(unittest.TestCase):
+    def test_ocr_requires_local_request_and_small_canvas_frames(self):
+        with running() as service:
+            url = "/frame-text"
+            post = {"Origin": service.origin, "Content-Type": "application/octet-stream"}
+            self.assertEqual(request(service, url, "POST", b"x")[0], 403)
+            self.assertEqual(request(service, url, "POST", b"x", Origin=service.origin)[0], 415)
+            self.assertEqual(request(service, url, "POST", b"invalid", **post)[0], 400)
+            self.assertEqual(request(service, "/scripts/frame_text.ps1")[0], 404)
+            with patch.object(server, "screen_text", return_value=["试识别"]):
+                code, _, data = request(service, url, "POST", b"frame", **post)
+                self.assertEqual((code, json.loads(data)), (200, {"frames": ["试识别"]}))
     def test_only_loopback_read_only_and_allowlisted(self):
         with running() as service:
             self.assertEqual(service.server_address[0], "127.0.0.1")
