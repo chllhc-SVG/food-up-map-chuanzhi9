@@ -362,5 +362,16 @@ const trip = (() => {
   nav.setAttribute('aria-controls', 'trip');
   nav.onclick = () => toggle(true, true);
   panel.setAttribute('aria-label', '本城探店行程');
-  return {reset, render, action, start, points: () => stops.slice(), isOpen: () => open};
+  function usePair(a,b) {
+    load();
+    if (!a || !b || a===b || ![a,b].every(p=>available.get(key(p))===p)) return false;
+    before = null;
+    stops = [a,b];
+    open = true;
+    fixed = true;
+    save();
+    update('两站已加入，首站锁定。可复制或下载行程。');
+    return true;
+  }
+  return {reset, render, action, start, usePair, points: () => stops.slice(), isOpen: () => open};
 })();

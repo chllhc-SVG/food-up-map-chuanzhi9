@@ -214,6 +214,7 @@ async function readMapData(name) {
 }
 async function changeCity(id) {
   if (!Object.hasOwn(cities, id)) return;
+  studio.reset();
   trip.reset();
   $('notice').textContent = '';
   $('intent').replaceChildren();
@@ -269,7 +270,7 @@ async function changeCity(id) {
         s.links.get(v.bvid).add(p);
       }
     });
-    s.discovery = FoodDiscovery.create({ ...d, region: regionName() });
+    studio.load(d);
     for (const p of d.places
       .filter(hasPoint)
       .sort((a, b) => Number(!precise(a)) - Number(!precise(b)) || a.name.localeCompare(b.name, 'zh-CN')))
@@ -317,6 +318,7 @@ function updateProfile() {
     $('notice').textContent = '浏览器无法保存口味，本次浏览仍可使用。';
   }
   renderProfile();
+  studio.refresh();
   s.sel = null;
   s.plimit = s.vlimit = 12;
   recompute();
@@ -394,8 +396,9 @@ function renderTags(intent) {
 function recompute(resetView = true) {
   s.group = null;
   if (!s.data || !s.discovery) return;
+  const pair = studio.parse(s.q);
   const { visible, films, ranks, intent } = s.discovery.search({
-    q: s.q,
+    q: pair && !pair.error ? '' : s.q,
     tag: s.tag,
     prefer: tastes.prefer,
     avoid: tastes.avoid,
@@ -429,6 +432,7 @@ function recompute(resetView = true) {
   pressed($('onlymap'), s.mapped);
   pressed($('eligible'), s.eligible);
   renderTags(intent);
+  studio.suggest(s.q, pair);
   trip.render();
   renderCards();
   renderDetail();
@@ -442,6 +446,7 @@ function refreshTripMap() {
 }
 function choose(p, scroll = false, group = null) {
   if (!p) return;
+  if (scroll && $('atlas').hidden) studio.show('find');
   if (!s.visible.includes(p)) {
     resetFilters();
     recompute();
@@ -533,7 +538,7 @@ function scoreInfo(p) {
   fold.append(parts);
   const sources = new Map();
   for (const evidence of r.evidence) {
-    const id = evidence.bvid || evidence.source;
+    const id = evidence.record?.id || evidence.bvid || evidence.source;
     if (!sources.has(id)) sources.set(id, { ...evidence, tags: [] });
     sources.get(id).tags.push(evidence.tag);
   }
@@ -544,7 +549,7 @@ function scoreInfo(p) {
         evidence.source + '「' + evidence.text + '」匹配 ' + evidence.tags.join('、') + ' ',
       ),
     );
-    if (evidence.bvid) row.append(link('原片 ↗', 'https://www.bilibili.com/video/' + evidence.bvid + '/'));
+    if (evidence.bvid) row.append(link('原片 ↗', evidence.record?.url || 'https://www.bilibili.com/video/' + evidence.bvid + '/'));
     fold.append(row);
   }
   fold.append(tag('p', '', '分数只用于本页的「为我推荐」排序。'));
@@ -608,6 +613,7 @@ function renderDetail() {
     actions.append(copy);
   }
   if (actions.children.length) el.append(actions);
+  studio.sources(p, el);
   if (p.videos.length) {
     el.append(tag('p', 'detailsub', '关联原视频 · ' + p.videos.length));
     for (const v of p.videos) {
@@ -731,6 +737,7 @@ $('search').onkeydown = (e) => {
   if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || !s.data) return;
   e.preventDefault();
   updateSearch(e);
+  if (studio.trySentence(s.q)) return;
   if (s.needsOrigin) {
     $('origin').focus();
     return;
@@ -838,6 +845,7 @@ $('route-view').onclick = () => {
   s.view = null;
   drawMap(true);
 };
+const studio = setupStudio();
 renderProfile();
 
 const requestedCity = new URLSearchParams(

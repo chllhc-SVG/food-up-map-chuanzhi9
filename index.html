@@ -9,6 +9,8 @@
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./national.css" />
     <link rel="stylesheet" href="./trip.css" />
+    <link rel="stylesheet" href="./studio.css" />
+    <link rel="stylesheet" href="./evidence.css" />
   </head>
   <body>
     <a class="skip" href="#main">跳到发现页</a>
@@ -34,7 +36,7 @@
             美食UP主的榜单推荐
             <span class="sr">——基于定位的个性化美食地图微工具</span>
           </h1>
-          <p class="intro">挑附近的一顿饭，或把想去的几家店排成一次散步。</p>
+          <p class="intro">跟着喜欢的 UP 主，挑附近的一顿饭，或顺路吃两家。</p>
         </div>
         <img
           width="2172"
@@ -58,7 +60,71 @@
         </div>
         <div class="channel" id="channel" aria-live="polite">正在打开城市档案…</div>
       </section>
-      <div class="finder">
+      <nav class="task-switch" aria-label="探店方式" id="modes">
+        <button type="button" id="find-tab" aria-pressed="true" aria-controls="finder">
+          <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="10" r="3"/><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0Z"/></svg>附近找店
+        </button>
+        <button type="button" id="plan-tab" aria-pressed="false" aria-controls="plan-panel">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="3"/><circle cx="19" cy="18" r="3"/><path d="M8 6h9a3 3 0 0 1 0 6H7a3 3 0 0 0 0 6h9"/></svg>顺路吃两家
+        </button>
+        <button type="button" id="evidence-tab" aria-pressed="false" aria-controls="evidence-panel">
+          <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="15" rx="3"/><path d="m10 8 5 3.5-5 3.5Z"/></svg>拆解原片
+        </button>
+        <button id="plan-say" type="button" hidden aria-controls="plan-form" aria-expanded="false">用一句话选店</button>
+      </nav>
+      <form id="plan-form" hidden>
+        <div class="p-row">
+          <input type="text" id="plan-words" maxlength="160" aria-label="输入两站需求" placeholder="先吃面，再吃甜品，全程不超过 1.2 公里" />
+          <button type="submit">带入条件</button>
+        </div>
+        <p class="plan-help" id="plan-words-status" role="status"></p>
+      </form>
+      <section id="plan-panel" class="studio" aria-labelledby="plan-heading" hidden>
+        <div class="plan-entry">
+          <div class="studio-title">
+            <h2 id="plan-heading">先吃什么，再去哪儿？</h2>
+            <p>选两个品类，比较全城组合的直线总长。</p>
+          </div>
+          <div class="p-controls">
+            <label for="plan-origin">从哪里出发</label>
+            <div class="p-row">
+              <select id="plan-origin"></select>
+              <button id="plan-locate" type="button">用我的位置</button>
+            </div>
+            <p id="plan-location" class="plan-help" role="status"></p>
+            <div class="p-row">
+              <label>第一站<select id="plan-first"></select></label>
+              <button id="plan-swap" type="button" aria-label="交换两站品类">⇄</button>
+              <label>第二站<select id="plan-second"></select></label>
+            </div>
+            <label for="plan-budget">两段直线合计上限（米）</label>
+            <input id="plan-budget" type="number" min="1" max="100000" value="1200" step="1" inputmode="numeric"/>
+            <div class="p-chips" id="limits">
+              <button type="button" data-limit="1000">1 公里</button>
+              <button type="button" data-limit="1200">1.2 公里</button>
+              <button type="button" data-limit="2000">2 公里</button>
+              <button type="button" data-limit="5000">5 公里</button>
+            </div>
+            <p class="plan-help" id="plan-exclude"></p>
+          </div>
+        </div>
+        <div class="plan-output">
+          <div id="plan-result" aria-live="polite"></div>
+          <div id="plan-actions"></div>
+          <p id="plan-alert" role="status"></p>
+        </div>
+        <p class="studio-note">只选本城有店铺点位或地址参考点的候选，沿用「我的口味」的排除项。按直线估算，不含返程、过桥和绕行，请另查实际路线与营业情况。</p>
+      </section>
+      <section id="evidence-panel" class="studio" aria-labelledby="evidence-heading" hidden>
+        <div class="studio-title">
+          <h2 id="evidence-heading">这道菜，在哪家店？</h2>
+          <p>试用已收录的 AI 草稿，或导入有权使用的字幕。对照原片后，核准的推荐可用来找店和排行程。</p>
+        </div>
+        <div id="frame-panel"></div>
+        <div id="evidence-root"></div>
+        <div id="approved"></div>
+      </section>
+      <div class="finder" id="finder">
         <section class="filters" aria-label="发现筛选">
           <label class="search">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -212,6 +278,14 @@
               号可直接检索，给关键词加中文引号可按原文查。餐品匹配依据店名和能归属到单店的无警示原片标题，地址里的「对面」和多店合辑里的其他菜品不会变成该店的推荐理由。排除只覆盖已知描述。
             </p>
             <p>
+              「顺路吃两家」从已选起点出发，枚举不重复的两站组合。只保留满足上限的方案，若无解可自行决定是否放宽。示例起点不会读取设备位置。换店时可锁定第一站。
+            </p>
+            <p>
+              「拆解原片」中的 AI 草稿来自对两城标题与既有核对摘要的离线提取，没有原片时间时只跳到视频首页。
+              新字幕由浏览器按店名、菜名和评价词切分，辅以 108 条合成短句训练的近邻分类器。它只能提出建议。
+              本机 Windows 服务可选中文画面识别，所选视频留在浏览器，仅向本机回环地址发送取样画面。无云端转写。
+            </p>
+            <p>
               「为我推荐」按匹配分排序，与 UP 主本人评分无关。每种命中口味加 4 分，最多 12
               分。店铺点、地址、片区分别加 3、2、1 分。起点与终点均为非片区点时，直线距离在 1、3、8、15
               公里内分别加 5、3、2、1 分。可归属单店且未标警示的原片加 2 分。仅有褒贬不一的描述减 3
@@ -270,6 +344,13 @@
     </footer>
     <script src="./geography.js" defer></script>
     <script src="./discovery.js" defer></script>
+    <script src="./planner.js" defer></script>
+    <script src="./pair-intent.js" defer></script>
+    <script src="./opinion.js" defer></script>
+    <script src="./review-seeds.js" defer></script>
+    <script src="./evidence.js" defer></script>
+    <script src="./frames.js" defer></script>
+    <script src="./studio.js" defer></script>
     <script src="./trip.js" defer></script>
     <script src="./atlas.js" defer></script>
     <script src="./app.js" defer></script>
