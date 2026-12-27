@@ -100,18 +100,20 @@
   }
   function opinion(quote, predict) {
     const raw = norm(quote).replace(/不难吃|不踩雷|不会踩雷|没有踩雷|没踩雷/g, '');
-    const no =
-      /不推荐|不值得|不喜欢|不太好吃|不够好吃|不怎么好吃|不好吃|不好喝|别点|别来|踩雷|难吃|失望|踩了雷|劝退|太咸|偏咸|偏油|太腻|太甜|偏甜|不太行|不建议|不会再|避雷|不回购|一般般|没那么好吃|没那么好喝|太贵/.test(
-        raw,
-      );
+    // Strip negated positive expressions first, so 不会回购 is never read as 回购.
+    const stripped = raw.replace(
+      /不(?:会|再|想|建议|打算|考虑|愿意|可能|推荐)?(?:再|去)?回购|不(?:会|再|建议|想|值得|可能|打算|考虑|愿意)?再?推荐|不值得|不喜欢|不太好吃|不够好吃|不怎么好吃|不好吃|不好喝|别点|别来|踩了?雷|难吃|失望|劝退|太咸|偏咸|偏油|太腻|太甜|偏甜|不太行|不建议|不会再|避雷|一般般|没那么好吃|没那么好喝|太贵/g,
+      '',
+    );
+    const no = stripped !== raw;
     const yes = /好吃|好喝|喜欢|推荐|值得|美味|必点|惊艳|很香|很棒|绝了|想再来|还会来|很满意|好评|回购/.test(
-      raw.replace(
-        /不推荐|不值得|不喜欢|不太好吃|不够好吃|不怎么好吃|不好吃|不好喝|没那么好吃|没那么好喝|不回购/g,
-        '',
-      ),
+      stripped,
     );
     if (
-      /[?？]|没点|没有吃|没吃过|没尝|听说|有人说|据说|店员说|店里推荐|店里的推荐|招牌推荐|是不是|并非|算不上|没觉得|不是很|也不太|并不|不太|下次试|不好不坏|好不好|值不值得|没[有]?(?:想象|预想)中/.test(
+      /[吗呢么](?:[。！!~，,]|$)|是否|推不推荐|会不会|回不回购|要不要|好不好|值不值|怎么样|能不能|如何|难道/.test(
+        raw,
+      ) ||
+      /[?？]|没点|没有吃|没吃过|没尝|听说|有人说|据说|店员说|店里推荐|店里的推荐|招牌推荐|是不是|并非|算不上|没觉得|不是很|也不太|并不|不太|下次试|没[有]?(?:想象|预想)中/.test(
         raw,
       ) ||
       /(?:不会|没有|没)让.{0,4}失望|(?:不怎么|不想|没那么|没有那么|不见得|不是|不算|没啥|谈不上).{0,5}(?:好吃|好喝|喜欢|推荐|回购|值得)/.test(
@@ -164,10 +166,18 @@
   function linked(data, bvid) {
     return data.places.filter((p) => p.videos?.some((v) => v.bvid === bvid));
   }
-  function analyzeCues(cues, places, video, predict, dishNames = []) {
+  function analyzeCues(cues, places, video, predict, dishNames = [], cityPlaces = []) {
     const rows = [];
     const names = places.map((p) => norm(p.name));
     const extra = (video.namedPlaces || []).map(norm).filter((n) => n && !names.some((p) => p.includes(n)));
+    // A different shop named in the user's subtitle disproves the single-shop fallback.
+    const otherShops = [
+      ...new Set(
+        cityPlaces
+          .map((p) => norm(p.name))
+          .filter((name) => name.length >= 3 && !names.some((candidate) => candidate.includes(name))),
+      ),
+    ];
     const single =
       places.length === 1 &&
       !extra.length &&
@@ -183,18 +193,20 @@
     for (const c of cues) {
       const q = norm(c.quote);
       const hits = places.filter((p, i) => names[i].length >= 2 && q.includes(names[i]));
-      const outside = extra.some((n) => q.includes(n));
-      const change =
-        /(?:下|上|另|换|第[一二三四五六七八九十0-9]+)一?家|下一站|隔壁|换个店|另一间|第[一二三四五六七八九十0-9]+站/.test(
-          q,
-        );
+      const outside = extra.some((n) => q.includes(n)) || otherShops.some((n) => q.includes(n));
+      const transition = q.search(
+        /(?:下|上|前|另|换|第[一二三四五六七八九十0-9]+)一?家|下一站|上一站|隔壁|换个店|另一间|第[一二三四五六七八九十0-9]+站/,
+      );
+      const change = transition >= 0;
+      const previous = /(?:上|前)一?(?:家|站|间|个店)|刚才那家|之前那家|前面那家/.test(q);
+      const crossesStores = previous || (change && hits.length && q.indexOf(norm(hits[0].name)) < transition);
       let location = null,
         context = null,
         hint = '待核分店';
-      if (hits.length === 1 && !outside) {
+      if (hits.length === 1 && !outside && !crossesStores) {
         location = hits[0];
         hint = '字幕点名';
-      } else if (!hits.length && !outside && !change) {
+      } else if (!hits.length && !outside && !change && !previous) {
         if (last && c.start - lastCue.start <= 20) {
           location = last;
           context = lastCue;
@@ -204,7 +216,7 @@
           hint = '原片关联，请核分店';
         }
       }
-      if (hits.length || outside || change) {
+      if (hits.length || outside || change || previous) {
         last = location;
         lastCue = c;
         detached = !location;
@@ -237,6 +249,7 @@
     { name: '云角小馆', address: '虚构样店 A' },
     { name: '初夏甜铺', address: '虚构样店 B' },
   ];
+  const includesDemo = (text) => demoPlaces.some((p) => norm(text).includes(norm(p.name)));
   const demoText = [
     '00:10 第一家是云角小馆。',
     '00:14 这碗牛肉面很好吃。',
@@ -257,7 +270,8 @@
       source = 'subtitle',
       demo = false,
       version = 0;
-    let fileSource = 'subtitle',
+    let boundBv = '',
+      fileSource = 'subtitle',
       offset = 0;
     const key = () => 'food-atlas:evidence:1:' + city;
     const el = (kind, text, cls) => {
@@ -395,6 +409,7 @@
       identify();
     }
     function reset() {
+      boundBv = '';
       bv.value = '';
       input.value = '';
       fileSource = 'subtitle';
@@ -428,6 +443,7 @@
       loadHistory();
     }
     function start(v, type, candidates) {
+      boundBv = v.bvid || '';
       video = v;
       source = type;
       shops = candidates;
@@ -452,6 +468,7 @@
     function loadJSON(text) {
       try {
         drafts = parseRows(text, video.bvid).map((r) => {
+          if (includesDemo(r.quote) || includesDemo(r.place)) throw Error('虚构练习不能与真实原片关联。');
           const hits = shops.filter((p) => norm(p.name) === norm(r.place));
           return {
             ...r,
@@ -492,12 +509,17 @@
         return;
       }
       invalidate();
+      const text = input.value.trim();
+      if (includesDemo(text)) {
+        if (/^[{\[]\s*["{]/.test(text)) error('虚构练习不能与真实原片关联。');
+        else practiceText(text);
+        return;
+      }
       const v = findVideo();
       if (!v) {
         error('请先填入当前作者快照里的 BV 号，或选择上方样例。');
         return;
       }
-      const text = input.value.trim();
       if (!text) {
         error('请先导入有授权的字幕或评价草稿。');
         return;
@@ -510,7 +532,9 @@
       }
       try {
         const words = examples.filter((e) => e.bvid === video.bvid).map((e) => e.dish);
-        drafts = analyzeCues(parseCues(text), shops, video, host.FoodOpinion?.predict, words);
+        const cues = parseCues(text);
+        if (cues.some((cue) => includesDemo(cue.quote))) return practiceText(text);
+        drafts = analyzeCues(cues, shops, video, host.FoodOpinion?.predict, words, data.places);
         showDrafts();
       } catch (e) {
         error(e.message);
@@ -523,19 +547,23 @@
         return;
       }
       if (options.bvid != null) bv.value = String(options.bvid);
+      boundBv = findVideo()?.bvid || '';
       input.value = text;
       fileSource = String(options.source).toLowerCase() === 'ocr' ? 'ocr' : 'subtitle';
       identify();
       if (options.analyze !== false) run();
     }
     bv.oninput = () => {
-      if (fileSource === 'summary') {
+      // Keep unassigned text when selecting its first BV. Once bound, never relabel it on a source change.
+      if (fileSource === 'summary' || (boundBv && boundBv !== parseBV(bv.value))) {
         input.value = '';
         fileSource = 'subtitle';
       }
+      boundBv = (input.value && findVideo()?.bvid) || '';
       invalidate();
     };
     input.oninput = () => {
+      boundBv = findVideo()?.bvid || '';
       fileSource = 'subtitle';
       invalidate();
     };
@@ -735,6 +763,7 @@
               )
                 continue;
               const [row] = parseRows(JSON.stringify([r]), r.bvid);
+              if (includesDemo(row.quote) || includesDemo(r.context?.quote)) continue;
               if (!norm(row.dish) || !norm(row.quote).includes(norm(row.dish))) continue;
               if (validContext(r.context, row)) row.context = { start: r.context.start, quote: r.context.quote };
               saved.push({

@@ -86,10 +86,37 @@ test('bind to prior shop for at most 20 seconds, stop at a transition, unlinked 
   assert.equal(one[1].location, null);
 });
 
+test('unrelated shop names, a backward reference and crossing the shop boundary stop attribution', () => {
+  const gelato = fuzhou.catalog.find((v) => v.bvid === 'BV1VXMp6yEJT');
+  const gelatoStores = fuzhou.places.filter((p) => p.videos.some((v) => v.bvid === gelato.bvid));
+  const input = '00:02 福噜面馆的牛肉面很好吃\n00:05 这里的蛋糕也很好吃\n00:20 BUONO BUONO 的冰淇淋我喜欢';
+  const rows = E.analyzeCues(E.parseCues(input), gelatoStores, gelato, null, [], fuzhou.places);
+  assert.deepEqual(
+    rows.map((row) => row.location?.name),
+    [undefined, undefined, 'BUONO BUONO'],
+  );
+  const multi = E.parseCues(
+    '00:10 下一家是三甘室，上一家的泡芙好吃\n00:14 蛋糕我喜欢\n00:16 下一家是三甘室，蛋糕好吃\n00:18 三甘室吃完了，下一家来杯咖啡',
+  );
+  assert.deepEqual(
+    E.analyzeCues(multi, stores, clip, null, [], fuzhou.places).map((row) => row.location?.name),
+    [undefined, undefined, '三甘室', undefined],
+  );
+});
+
 test('negative and conflicting language override a model suggestion, multiple dishes stay unassigned', () => {
   const alwaysPositive = () => ({ stance: 'positive' });
-  for (const quote of ['咖啡不好喝', '这家的牛肉面不推荐', '蛋挞太甜了'])
+  for (const quote of [
+    '咖啡不好喝',
+    '这家的牛肉面不推荐',
+    '蛋挞太甜了',
+    '蛋糕不会回购',
+    '拿铁不再推荐',
+    '拿铁不会再回购',
+  ])
     assert.equal(E.opinion(quote, alwaysPositive).stance, 'negative');
+  for (const quote of ['推荐吗', '这碗面值得推荐吗。', '蛋糕会不会回购', '拿铁推不推荐'])
+    assert.equal(E.opinion(quote, alwaysPositive).stance, 'uncertain');
   assert.equal(E.opinion('咖啡很香，但有点贵', alwaysPositive).stance, 'mixed');
   assert.equal(E.opinion('听说这里的蛋糕很好吃', alwaysPositive).stance, 'uncertain');
   assert.equal(E.opinion('蛋糕没有那么好吃', alwaysPositive).stance, 'uncertain');
