@@ -14,7 +14,7 @@ class DiscoveryChecks(unittest.TestCase):
         if int(version.lstrip("v").split(".")[0]) < 18:
             self.skipTest("口味检索单测可选，需要 Node.js 18 或以上")
         result = subprocess.run(
-            [node, "--test", "tests/test_discovery.js"],
+            [node, "--test", "tests/test_discovery.js", "tests/test_opinion.js"],
             cwd=Path(__file__).resolve().parents[1],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
         )

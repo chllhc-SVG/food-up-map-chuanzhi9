@@ -79,7 +79,8 @@
   function findEvidence(docs, tag) {
     for (const d of docs) {
       const text = Object.hasOwn(foods,tag) ? d.norm.match(foods[tag])?.[0] : d.norm.includes(tag) && tag;
-      if (text) return {tag, source:d.source, text:d.text, match:text, bvid:d.bvid};
+      if (text) return {tag, source:d.source, text:d.text, match:text, bvid:d.bvid,
+        ...(d.record ? {record:d.record} : {})};
     }
     return null;
   }
@@ -232,25 +233,48 @@
       evidence, closed, warning, eligible};
   }
 
-  function create({places, catalog, region}) {
+  function create({places, catalog, region, confirmed=[]}) {
     const byId = new Map(catalog.map(v=>[v.bvid,v])), links = new Map();
     for (const p of places) for (const v of p.videos || []) {
       if (!links.has(v.bvid)) links.set(v.bvid,new Set());
       links.get(v.bvid).add(p);
     }
     const records = places.map(p=>describe(p,byId,links));
+    const verifiedDishes = new Set(), byFilm=new Map();
+    // Each approved ingredient is attached to one branch, never to all the
+    // shops in a compilation. A quote can mention adjacent shops and must
+    // never become an unscoped food search document.
+    for(const item of confirmed) {
+      if(!item?.dish || typeof item.dish!=='string' || !norm(item.quote).includes(norm(item.dish))
+         || !byId.has(item.bvid)) continue;
+      const r=records.find(row=>row.p.name===item.place && (row.p.address||'')===item.address &&
+        links.get(item.bvid)?.has(row.p));
+      if(!r) continue;
+      const d={...documentOf('个人核准菜品',item.dish,item.bvid),record:item};
+      r.exclude.push(d);
+      if(item.stance!=='positive'||!r.eligible) continue;
+      r.docs.unshift(d);
+      r.text+=' '+d.norm;
+      verifiedDishes.add(d.norm);
+      if (!byFilm.has(item.bvid)) byFilm.set(item.bvid,[]);
+      byFilm.get(item.bvid).push(d);
+    }
     const tags = keywords.map(name=>({name, count:records.filter(r=>r.eligible && findEvidence(r.docs,name)).length})).filter(t=>t.count);
     const filmsIndex = catalog.map(v=>{
       const related = [...(links.get(v.bvid) || [])];
       const names = [...(v.namedPlaces || []), ...related.map(p=>p.name)];
       const text = norm([v.bvid,v.title,v.reviewNote,...names,...related.flatMap(p=>[p.address,p.district])].join(' '));
       const docs = [documentOf('原片', [v.title,v.reviewNote,...names].join(' '),v.bvid)];
-      return {v, related, text, docs};
+      const extra=byFilm.get(v.bvid)||[];
+      return {v, related, text:[text,...extra.map(d=>d.norm)].join(' '), docs:[...extra,...docs]};
     });
     const districtNames = unique(places.map(p=>p.district)).sort((a,b)=>b.length-a.length);
     const exact = new Set([...places.flatMap(p=>[p.name,p.address]), ...catalog.map(v=>v.title)].map(norm));
     const literal = word => records.some(r=>r.text.includes(word)) || filmsIndex.some(r=>r.text.includes(word));
     function search(options={}) {
+      const dishName=norm(options.q);
+      if(verifiedDishes.has(dishName) && !options.tag && !exact.has(dishName))
+        options={...options,q:'',tag:dishName};
       const {distance,origin,district,include,restricted,recommendOnly} = options;
       const intent = parse(options, region, districtNames, literal, exact);
       const {tag,want,prefer,avoid,terms,districts,radiusKm} = intent;
